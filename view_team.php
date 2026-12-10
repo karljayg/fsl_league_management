@@ -20,6 +20,7 @@ require_once 'includes/status_badge.php';
 
 // Include the championship JSON processor
 require_once 'includes/championship_json_processor.php';
+require_once 'includes/statistics_utils.php';
 
 // Get team name from URL parameter
 $teamName = isset($_GET['name']) ? $_GET['name'] : '';
@@ -89,10 +90,12 @@ try {
         SELECT
             COALESCE(SUM(CASE WHEN fm.winner_team_id = :teamId THEN fm.map_win WHEN fm.loser_team_id = :teamId THEN fm.map_loss ELSE 0 END), 0) AS totalMapsW,
             COALESCE(SUM(CASE WHEN fm.winner_team_id = :teamId THEN fm.map_loss WHEN fm.loser_team_id = :teamId THEN fm.map_win ELSE 0 END), 0) AS totalMapsL,
-            COALESCE(SUM(CASE WHEN fm.winner_team_id = :teamId THEN 1 ELSE 0 END), 0) AS totalSetsW,
-            COALESCE(SUM(CASE WHEN fm.loser_team_id = :teamId THEN 1 ELSE 0 END), 0) AS totalSetsL
+            COALESCE(SUM(CASE WHEN fm.winner_team_id = :teamId AND fm.is_tie = 0 THEN 1 ELSE 0 END), 0) AS totalSetsW,
+            COALESCE(SUM(CASE WHEN fm.loser_team_id = :teamId AND fm.is_tie = 0 THEN 1 ELSE 0 END), 0) AS totalSetsL,
+            COALESCE(SUM(CASE WHEN (fm.winner_team_id = :teamId OR fm.loser_team_id = :teamId) AND fm.is_tie = 1 THEN 1 ELSE 0 END), 0) AS totalSetsT
         FROM fsl_matches fm
-        WHERE fm.winner_team_id = :teamId2 OR fm.loser_team_id = :teamId3
+        WHERE (fm.winner_team_id = :teamId2 OR fm.loser_team_id = :teamId3)
+          AND " . fsl_match_played_sql('fm') . "
     ";
     $stmt = $db->prepare($teamStatsFromMatchesQuery);
     $stmt->execute(['teamId' => $team['Team_ID'], 'teamId2' => $team['Team_ID'], 'teamId3' => $team['Team_ID']]);
@@ -100,14 +103,16 @@ try {
 
     // Per-player team-scoped stats (Maps/Sets while on this team) from fsl_matches
     $teamRosterStatsSubquery = "
-        SELECT Player_ID, Team_ID, SUM(MapsW) AS MapsW, SUM(MapsL) AS MapsL, SUM(SetsW) AS SetsW, SUM(SetsL) AS SetsL
+        SELECT Player_ID, Team_ID, SUM(MapsW) AS MapsW, SUM(MapsL) AS MapsL, SUM(SetsW) AS SetsW, SUM(SetsL) AS SetsL, SUM(SetsT) AS SetsT
         FROM (
-            SELECT winner_player_id AS Player_ID, winner_team_id AS Team_ID, SUM(map_win) AS MapsW, SUM(map_loss) AS MapsL, COUNT(*) AS SetsW, 0 AS SetsL
-            FROM fsl_matches WHERE winner_team_id IS NOT NULL
+            SELECT winner_player_id AS Player_ID, winner_team_id AS Team_ID, SUM(map_win) AS MapsW, SUM(map_loss) AS MapsL,
+                SUM(CASE WHEN is_tie = 0 THEN 1 ELSE 0 END) AS SetsW, 0 AS SetsL, SUM(CASE WHEN is_tie = 1 THEN 1 ELSE 0 END) AS SetsT
+            FROM fsl_matches WHERE winner_team_id IS NOT NULL AND " . fsl_match_played_sql() . "
             GROUP BY winner_player_id, winner_team_id
             UNION ALL
-            SELECT loser_player_id, loser_team_id, SUM(map_loss), SUM(map_win), 0, COUNT(*)
-            FROM fsl_matches WHERE loser_team_id IS NOT NULL
+            SELECT loser_player_id, loser_team_id, SUM(map_loss), SUM(map_win),
+                0, SUM(CASE WHEN is_tie = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN is_tie = 1 THEN 1 ELSE 0 END)
+            FROM fsl_matches WHERE loser_team_id IS NOT NULL AND " . fsl_match_played_sql() . "
             GROUP BY loser_player_id, loser_team_id
         ) raw
         GROUP BY Player_ID, Team_ID
@@ -125,6 +130,7 @@ try {
             COALESCE(ts.MapsL, 0) AS MapsL,
             COALESCE(ts.SetsW, 0) AS SetsW,
             COALESCE(ts.SetsL, 0) AS SetsL,
+            COALESCE(ts.SetsT, 0) AS SetsT,
             p.Status
         FROM Players p
         LEFT JOIN FSL_STATISTICS s ON p.Player_ID = s.Player_ID
@@ -153,7 +159,8 @@ try {
             COALESCE(ts.MapsW, 0) AS MapsW,
             COALESCE(ts.MapsL, 0) AS MapsL,
             COALESCE(ts.SetsW, 0) AS SetsW,
-            COALESCE(ts.SetsL, 0) AS SetsL
+            COALESCE(ts.SetsL, 0) AS SetsL,
+            COALESCE(ts.SetsT, 0) AS SetsT
         FROM Players p
         LEFT JOIN FSL_STATISTICS s ON p.Player_ID = s.Player_ID
         LEFT JOIN ($teamRosterStatsSubquery) ts ON ts.Player_ID = p.Player_ID AND ts.Team_ID = :teamId
@@ -173,6 +180,7 @@ try {
             fm.season_extra_info,
             fm.map_win,
             fm.map_loss,
+            fm.is_tie,
             p_w.Real_Name AS winner_name,
             fm.winner_team_id,
             t_w.Team_Name AS winner_team,
@@ -188,7 +196,8 @@ try {
         JOIN Players p_l ON fm.loser_player_id = p_l.Player_ID
         LEFT JOIN Teams t_w ON fm.winner_team_id = t_w.Team_ID
         LEFT JOIN Teams t_l ON fm.loser_team_id = t_l.Team_ID
-        WHERE fm.winner_team_id = :teamId OR fm.loser_team_id = :teamId
+        WHERE (fm.winner_team_id = :teamId OR fm.loser_team_id = :teamId)
+          AND " . fsl_match_played_sql('fm') . "
         ORDER BY fm.fsl_match_id DESC
         LIMIT 10
     ";
@@ -203,6 +212,7 @@ try {
         'totalMapsL' => (int) ($teamStatsFromMatches['totalMapsL'] ?? 0),
         'totalSetsW' => (int) ($teamStatsFromMatches['totalSetsW'] ?? 0),
         'totalSetsL' => (int) ($teamStatsFromMatches['totalSetsL'] ?? 0),
+        'totalSetsT' => (int) ($teamStatsFromMatches['totalSetsT'] ?? 0),
         'players' => count($roster) > 0
             ? count($roster)
             : count(array_unique(array_column($inactivePlayers, 'Player_ID')))
@@ -387,6 +397,7 @@ function fsl_group_roster_by_player(array $rows, $captainId, $coCaptainId): arra
                 'MapsL' => (int) ($row['MapsL'] ?? 0),
                 'SetsW' => (int) ($row['SetsW'] ?? 0),
                 'SetsL' => (int) ($row['SetsL'] ?? 0),
+                'SetsT' => (int) ($row['SetsT'] ?? 0),
                 'entries' => [],
             ];
         }
@@ -610,8 +621,8 @@ $renderSeasonRecordRows = function () use ($latestSeason, $seasonWins, $seasonLo
                                         <td><?= $teamStats['totalMapsW'] ?>-<?= $teamStats['totalMapsL'] ?> (<?= $teamStats['mapWinRate'] ?>%)</td>
                                     </tr>
                                     <tr>
-                                        <th>Sets W-L:</th>
-                                        <td><?= $teamStats['totalSetsW'] ?>-<?= $teamStats['totalSetsL'] ?> (<?= $teamStats['setWinRate'] ?>%)</td>
+                                        <th>Sets W-L-T:</th>
+                                        <td><?= fsl_set_record($teamStats['totalSetsW'], $teamStats['totalSetsL'], $teamStats['totalSetsT']) ?> (<?= $teamStats['setWinRate'] ?>%)</td>
                                     </tr>
                                     <?php $renderSeasonRecordRows(); ?>
                                 </table>
@@ -641,8 +652,8 @@ $renderSeasonRecordRows = function () use ($latestSeason, $seasonWins, $seasonLo
                                     <td><?= $teamStats['totalMapsW'] ?>-<?= $teamStats['totalMapsL'] ?> (<?= $teamStats['mapWinRate'] ?>%)</td>
                                 </tr>
                                 <tr>
-                                    <th>Sets W-L:</th>
-                                    <td><?= $teamStats['totalSetsW'] ?>-<?= $teamStats['totalSetsL'] ?> (<?= $teamStats['setWinRate'] ?>%)</td>
+                                    <th>Sets W-L-T:</th>
+                                    <td><?= fsl_set_record($teamStats['totalSetsW'], $teamStats['totalSetsL'], $teamStats['totalSetsT']) ?> (<?= $teamStats['setWinRate'] ?>%)</td>
                                 </tr>
                                 <?php $renderSeasonRecordRows(); ?>
                             </table>
@@ -845,7 +856,7 @@ $renderSeasonRecordRows = function () use ($latestSeason, $seasonWins, $seasonLo
                                         <?php endif; ?>
                                     </td>
                                     <td><?= ($player['MapsW'] ?? 0) ?>-<?= ($player['MapsL'] ?? 0) ?></td>
-                                    <td><?= ($player['SetsW'] ?? 0) ?>-<?= ($player['SetsL'] ?? 0) ?></td>
+                                    <td><?= fsl_set_record((int) ($player['SetsW'] ?? 0), (int) ($player['SetsL'] ?? 0), (int) ($player['SetsT'] ?? 0)) ?></td>
                                     <td><?= $mapWinRate ?>%</td>
                                 </tr>
                                 <?php endforeach; ?>
@@ -931,7 +942,7 @@ $renderSeasonRecordRows = function () use ($latestSeason, $seasonWins, $seasonLo
                                         <?php endif; ?>
                                     </td>
                                     <td><?= ($player['MapsW'] ?? 0) ?>-<?= ($player['MapsL'] ?? 0) ?></td>
-                                    <td><?= ($player['SetsW'] ?? 0) ?>-<?= ($player['SetsL'] ?? 0) ?></td>
+                                    <td><?= fsl_set_record((int) ($player['SetsW'] ?? 0), (int) ($player['SetsL'] ?? 0), (int) ($player['SetsT'] ?? 0)) ?></td>
                                 </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
@@ -982,8 +993,9 @@ $renderSeasonRecordRows = function () use ($latestSeason, $seasonWins, $seasonLo
                                         <small>(<?= htmlspecialchars($match['loser_race'] ?? 'N/A') ?>)</small>
                                     </td>
                                     <td>
-                                        <span class="<?= $match['winner_team_id'] == $team['Team_ID'] ? 'match-win' : 'match-loss' ?>">
-                                            <?= htmlspecialchars($match['map_win'] ?? 0) ?>-<?= htmlspecialchars($match['map_loss'] ?? 0) ?>
+                                        <?php $seriesTie = fsl_match_is_tie($match); ?>
+                                        <span class="<?= $seriesTie ? 'match-tie' : ($match['winner_team_id'] == $team['Team_ID'] ? 'match-win' : 'match-loss') ?>">
+                                            <?= htmlspecialchars($match['map_win'] ?? 0) ?>-<?= htmlspecialchars($match['map_loss'] ?? 0) ?><?= $seriesTie ? ' tie' : '' ?>
                                         </span>
                                     </td>
                                     <td>

@@ -16,6 +16,7 @@ session_start();
 require_once 'includes/team_logo.php';
 require_once 'includes/fsl_schedule_permission.php';
 require_once 'includes/fsl_schedule_staff.php';
+require_once 'includes/statistics_utils.php';
 
 $canEditSchedule = false;
 $scheduleDb = null;
@@ -214,6 +215,7 @@ if ($cachedData === null) {
             fm.season_extra_info,
             fm.map_win,
             fm.map_loss,
+            fm.is_tie,
             fm.notes,
             fm.vod,
             p_w.Real_Name AS winner_name,
@@ -1013,11 +1015,17 @@ echo "<!-- Data: $cacheStatus -->\n";
                                             <strong><?= htmlspecialchars($displayType) ?>:</strong>
                                         </div>
                                         <div class="match-result">
-                                            <a href="view_player.php?name=<?= urlencode($detail['winner_name']) ?>" class="player-link winner">
+                                            <?php
+                                            $played = fsl_match_is_played($detail);
+                                            $seriesTie = $played && fsl_match_is_tie($detail);
+                                            $sideClass = !$played ? '' : ($seriesTie ? 'tie' : 'winner');
+                                            $otherClass = !$played ? '' : ($seriesTie ? 'tie' : 'loser');
+                                            ?>
+                                            <a href="view_player.php?name=<?= urlencode($detail['winner_name']) ?>" class="player-link <?= $sideClass ?>">
                                                 <?= htmlspecialchars($detail['winner_name']) ?> (<?= htmlspecialchars($detail['winner_race']) ?>)
                                             </a>
-                                            <span class="score"><?= $detail['map_win'] ?>-<?= $detail['map_loss'] ?></span>
-                                            <a href="view_player.php?name=<?= urlencode($detail['loser_name']) ?>" class="player-link loser">
+                                            <span class="score"><?= $played ? ($detail['map_win'] . '-' . $detail['map_loss'] . ($seriesTie ? ' tie' : '')) : 'vs' ?></span>
+                                            <a href="view_player.php?name=<?= urlencode($detail['loser_name']) ?>" class="player-link <?= $otherClass ?>">
                                                 <?= htmlspecialchars($detail['loser_name']) ?> (<?= htmlspecialchars($detail['loser_race']) ?>)
                                             </a>
                                         </div>
@@ -1883,6 +1891,10 @@ echo "<!-- Data: $cacheStatus -->\n";
     
     .player-link.winner {
         font-weight: bold;
+    }
+
+    .player-link.tie {
+        font-weight: 600;
     }
     
     .player-link.loser {

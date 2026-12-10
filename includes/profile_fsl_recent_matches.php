@@ -6,6 +6,7 @@
 if (!isset($fslRecentMatches) || !isset($fslRealName)) {
     return;
 }
+require_once __DIR__ . '/statistics_utils.php';
 $fslRealName = (string) $fslRealName;
 $fslNameForUrl = rawurlencode($fslRealName);
 ?>
@@ -25,19 +26,21 @@ $fslNameForUrl = rawurlencode($fslRealName);
                 </div>
                 <div class="match-content">
                     <?php
-                    $isWinner = isset($match['winner_name']) && (string) $match['winner_name'] === $fslRealName;
+                    $isTie = fsl_match_is_tie($match);
+                    $onWinnerSide = isset($match['winner_name']) && (string) $match['winner_name'] === $fslRealName;
+                    $isWinner = !$isTie && $onWinnerSide;
                     $playerMatchInfo = [
                         'name' => $fslRealName,
-                        'race' => $isWinner ? ($match['winner_race'] ?? null) : ($match['loser_race'] ?? null),
-                        'score' => $isWinner ? ($match['map_win'] ?? '') : ($match['map_loss'] ?? ''),
+                        'race' => $onWinnerSide ? ($match['winner_race'] ?? null) : ($match['loser_race'] ?? null),
+                        'score' => $onWinnerSide ? ($match['map_win'] ?? '') : ($match['map_loss'] ?? ''),
                     ];
                     $opponentInfo = [
-                        'name' => $isWinner ? ($match['loser_name'] ?? '') : ($match['winner_name'] ?? ''),
-                        'race' => $isWinner ? ($match['loser_race'] ?? null) : ($match['winner_race'] ?? null),
-                        'score' => $isWinner ? ($match['map_loss'] ?? '') : ($match['map_win'] ?? ''),
+                        'name' => $onWinnerSide ? ($match['loser_name'] ?? '') : ($match['winner_name'] ?? ''),
+                        'race' => $onWinnerSide ? ($match['loser_race'] ?? null) : ($match['winner_race'] ?? null),
+                        'score' => $onWinnerSide ? ($match['map_loss'] ?? '') : ($match['map_win'] ?? ''),
                     ];
                     ?>
-                    <div class="player <?php echo $isWinner ? 'winner' : 'loser'; ?> highlight">
+                    <div class="player <?php echo $isTie ? 'tie' : ($isWinner ? 'winner' : 'loser'); ?> highlight">
                         <a href="view_player.php?name=<?php echo rawurlencode($playerMatchInfo['name']); ?>" class="player-link">
                             <span class="name"><?php echo htmlspecialchars($playerMatchInfo['name'], ENT_QUOTES, 'UTF-8'); ?></span>
                         </a>
@@ -54,7 +57,7 @@ $fslNameForUrl = rawurlencode($fslRealName);
                     <div class="score">
                         <?php echo htmlspecialchars((string) $playerMatchInfo['score'], ENT_QUOTES, 'UTF-8'); ?>-<?php echo htmlspecialchars((string) $opponentInfo['score'], ENT_QUOTES, 'UTF-8'); ?>
                     </div>
-                    <div class="player <?php echo $isWinner ? 'loser' : 'winner'; ?>">
+                    <div class="player <?php echo $isTie ? 'tie' : ($isWinner ? 'loser' : 'winner'); ?>">
                         <a href="view_player.php?name=<?php echo rawurlencode((string) $opponentInfo['name']); ?>" class="player-link">
                             <span class="name"><?php echo htmlspecialchars((string) $opponentInfo['name'], ENT_QUOTES, 'UTF-8'); ?></span>
                         </a>

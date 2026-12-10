@@ -7,6 +7,7 @@ require_once __DIR__ . '/includes/team_logo.php';
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/season_utils.php';
 require_once __DIR__ . '/includes/map_veto_store.php';
+require_once __DIR__ . '/includes/statistics_utils.php';
 
 $teamA = isset($_GET['teamA']) ? trim((string) $_GET['teamA']) : '';
 $teamB = isset($_GET['teamB']) ? trim((string) $_GET['teamB']) : '';
@@ -131,35 +132,41 @@ try {
             $pid = $nameToPid[$name] ?? $nameToPid[strtolower(trim($name))] ?? null;
             if ($pid === null) continue;
             $playerRecords[$name] = [
-                'season' => ['sets_w' => 0, 'sets_l' => 0, 'maps_w' => 0, 'maps_l' => 0],
-                'overall' => ['sets_w' => 0, 'sets_l' => 0, 'maps_w' => 0, 'maps_l' => 0]
+                'season' => ['sets_w' => 0, 'sets_l' => 0, 'sets_t' => 0, 'maps_w' => 0, 'maps_l' => 0],
+                'overall' => ['sets_w' => 0, 'sets_l' => 0, 'sets_t' => 0, 'maps_w' => 0, 'maps_l' => 0]
             ];
             $stmt = $db->prepare("
                 SELECT
-                    COALESCE(SUM(CASE WHEN winner_player_id = ? THEN 1 ELSE 0 END), 0) as sets_w,
-                    COALESCE(SUM(CASE WHEN loser_player_id = ? THEN 1 ELSE 0 END), 0) as sets_l,
+                    COALESCE(SUM(CASE WHEN winner_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sets_w,
+                    COALESCE(SUM(CASE WHEN loser_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sets_l,
+                    COALESCE(SUM(CASE WHEN is_tie = 1 THEN 1 ELSE 0 END), 0) as sets_t,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_win ELSE map_loss END), 0) as maps_w,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_loss ELSE map_win END), 0) as maps_l
                 FROM fsl_matches WHERE season = ? AND (winner_player_id = ? OR loser_player_id = ?)
+                  AND " . fsl_match_played_sql() . "
             ");
             $stmt->execute([$pid, $pid, $pid, $pid, $displaySeason, $pid, $pid]);
             $r = $stmt->fetch(PDO::FETCH_ASSOC);
             $playerRecords[$name]['season'] = [
                 'sets_w' => (int)($r['sets_w'] ?? 0), 'sets_l' => (int)($r['sets_l'] ?? 0),
+                'sets_t' => (int)($r['sets_t'] ?? 0),
                 'maps_w' => (int)($r['maps_w'] ?? 0), 'maps_l' => (int)($r['maps_l'] ?? 0)
             ];
             $stmt = $db->prepare("
                 SELECT
-                    COALESCE(SUM(CASE WHEN winner_player_id = ? THEN 1 ELSE 0 END), 0) as sets_w,
-                    COALESCE(SUM(CASE WHEN loser_player_id = ? THEN 1 ELSE 0 END), 0) as sets_l,
+                    COALESCE(SUM(CASE WHEN winner_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sets_w,
+                    COALESCE(SUM(CASE WHEN loser_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sets_l,
+                    COALESCE(SUM(CASE WHEN is_tie = 1 THEN 1 ELSE 0 END), 0) as sets_t,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_win ELSE map_loss END), 0) as maps_w,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_loss ELSE map_win END), 0) as maps_l
-                FROM fsl_matches WHERE winner_player_id = ? OR loser_player_id = ?
+                FROM fsl_matches WHERE (winner_player_id = ? OR loser_player_id = ?)
+                  AND " . fsl_match_played_sql() . "
             ");
             $stmt->execute([$pid, $pid, $pid, $pid, $pid, $pid]);
             $r = $stmt->fetch(PDO::FETCH_ASSOC);
             $playerRecords[$name]['overall'] = [
                 'sets_w' => (int)($r['sets_w'] ?? 0), 'sets_l' => (int)($r['sets_l'] ?? 0),
+                'sets_t' => (int)($r['sets_t'] ?? 0),
                 'maps_w' => (int)($r['maps_w'] ?? 0), 'maps_l' => (int)($r['maps_l'] ?? 0)
             ];
         }
@@ -491,7 +498,7 @@ if ($outputHtml) {
                     <?php
                     $recA = $playerRecords[$a] ?? null;
                     if ($recA): ?>
-                    <div class="player-record">Season <?= $displaySeason ?>: <span class="record-num"><?= $recA['season']['sets_w'] ?>-<?= $recA['season']['sets_l'] ?></span> sets, <span class="record-num"><?= $recA['season']['maps_w'] ?>-<?= $recA['season']['maps_l'] ?></span> games <br> Alltime: <span class="record-num"><?= $recA['overall']['sets_w'] ?>-<?= $recA['overall']['sets_l'] ?></span> sets, <span class="record-num"><?= $recA['overall']['maps_w'] ?>-<?= $recA['overall']['maps_l'] ?></span> games</div>
+                    <div class="player-record">Season <?= $displaySeason ?>: <span class="record-num"><?= $recA['season']['sets_w'] ?>-<?= $recA['season']['sets_l'] ?>-<?= $recA['season']['sets_t'] ?></span> sets, <span class="record-num"><?= $recA['season']['maps_w'] ?>-<?= $recA['season']['maps_l'] ?></span> games <br> Alltime: <span class="record-num"><?= $recA['overall']['sets_w'] ?>-<?= $recA['overall']['sets_l'] ?>-<?= $recA['overall']['sets_t'] ?></span> sets, <span class="record-num"><?= $recA['overall']['maps_w'] ?>-<?= $recA['overall']['maps_l'] ?></span> games</div>
                     <?php endif; ?>
                     <?php endif; ?>
                 </td>
@@ -507,7 +514,7 @@ if ($outputHtml) {
                     <?php
                     $recB = $playerRecords[$b] ?? null;
                     if ($recB): ?>
-                    <div class="player-record">Season <?= $displaySeason ?>: <span class="record-num"><?= $recB['season']['sets_w'] ?>-<?= $recB['season']['sets_l'] ?></span> sets, <span class="record-num"><?= $recB['season']['maps_w'] ?>-<?= $recB['season']['maps_l'] ?></span> games <br> Alltime: <span class="record-num"><?= $recB['overall']['sets_w'] ?>-<?= $recB['overall']['sets_l'] ?></span> sets, <span class="record-num"><?= $recB['overall']['maps_w'] ?>-<?= $recB['overall']['maps_l'] ?></span> games</div>
+                    <div class="player-record">Season <?= $displaySeason ?>: <span class="record-num"><?= $recB['season']['sets_w'] ?>-<?= $recB['season']['sets_l'] ?>-<?= $recB['season']['sets_t'] ?></span> sets, <span class="record-num"><?= $recB['season']['maps_w'] ?>-<?= $recB['season']['maps_l'] ?></span> games <br> Alltime: <span class="record-num"><?= $recB['overall']['sets_w'] ?>-<?= $recB['overall']['sets_l'] ?>-<?= $recB['overall']['sets_t'] ?></span> sets, <span class="record-num"><?= $recB['overall']['maps_w'] ?>-<?= $recB['overall']['maps_l'] ?></span> games</div>
                     <?php endif; ?>
                     <?php endif; ?>
                 </td>

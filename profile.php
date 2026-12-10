@@ -7,6 +7,7 @@ require_once __DIR__ . '/includes/team_logo.php';
 require_once __DIR__ . '/includes/formatting_utils.php';
 require_once __DIR__ . '/includes/profile_bio_social.php';
 require_once __DIR__ . '/includes/championship_json_processor.php';
+require_once __DIR__ . '/includes/statistics_utils.php';
 
 // Connect to database
 try {
@@ -77,7 +78,8 @@ if ($user) {
 
             $sumStmt = $db->prepare(
                 'SELECT COALESCE(SUM(fs.MapsW), 0) AS mw, COALESCE(SUM(fs.MapsL), 0) AS ml,
-                        COALESCE(SUM(fs.SetsW), 0) AS sw, COALESCE(SUM(fs.SetsL), 0) AS sl
+                        COALESCE(SUM(fs.SetsW), 0) AS sw, COALESCE(SUM(fs.SetsL), 0) AS sl,
+                        COALESCE(SUM(fs.SetsT), 0) AS st
                  FROM FSL_STATISTICS fs
                  WHERE fs.Player_ID = ?'
             );
@@ -109,7 +111,8 @@ if ($user) {
                      FROM fsl_matches fm
                      JOIN Players p_w ON fm.winner_player_id = p_w.Player_ID
                      JOIN Players p_l ON fm.loser_player_id = p_l.Player_ID
-                     WHERE fm.winner_player_id = ? OR fm.loser_player_id = ?
+                     WHERE (fm.winner_player_id = ? OR fm.loser_player_id = ?)
+                       AND ' . fsl_match_played_sql('fm') . '
                      ORDER BY fm.fsl_match_id DESC
                      LIMIT 5'
                 );
@@ -283,6 +286,7 @@ document.addEventListener('DOMContentLoaded', function () {
             $ml = (int) ($fslStatTotals['ml'] ?? 0);
             $sw = (int) ($fslStatTotals['sw'] ?? 0);
             $sl = (int) ($fslStatTotals['sl'] ?? 0);
+            $st = (int) ($fslStatTotals['st'] ?? 0);
             $mapPlayed = $mw + $ml;
             $setPlayed = $sw + $sl;
             $mapWinPct = $mapPlayed > 0 ? round(($mw / $mapPlayed) * 100, 1) : null;
@@ -403,7 +407,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 </div>
                                 <div class="info-item">
                                     <label>Total Sets</label>
-                                    <span><?php echo $sw; ?>-<?php echo $sl; ?><?php if ($setWinPct !== null): ?> (<?php echo htmlspecialchars((string) $setWinPct, ENT_QUOTES, 'UTF-8'); ?>%)<?php endif; ?></span>
+                                    <span><?php echo $sw; ?>-<?php echo $sl; ?>-<?php echo $st; ?><?php if ($setWinPct !== null): ?> (<?php echo htmlspecialchars((string) $setWinPct, ENT_QUOTES, 'UTF-8'); ?>%)<?php endif; ?></span>
                                 </div>
                             </div>
                             <?php if (!empty($aliasesForTeaser)): ?>

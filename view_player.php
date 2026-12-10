@@ -157,8 +157,9 @@ if (!$playerNotFound) {
     FROM fsl_matches fm
     JOIN Players p_w ON fm.winner_player_id = p_w.Player_ID
     JOIN Players p_l ON fm.loser_player_id = p_l.Player_ID
-    WHERE winner_player_id = (SELECT Player_ID FROM Players WHERE Real_Name = :playerName)
-       OR loser_player_id = (SELECT Player_ID FROM Players WHERE Real_Name = :playerName)
+    WHERE (winner_player_id = (SELECT Player_ID FROM Players WHERE Real_Name = :playerName)
+       OR loser_player_id = (SELECT Player_ID FROM Players WHERE Real_Name = :playerName))
+      AND " . fsl_match_played_sql('fm') . "
     ORDER BY fsl_match_id DESC
     LIMIT 5";
 

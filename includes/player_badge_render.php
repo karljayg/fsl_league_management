@@ -315,9 +315,10 @@ function fsl_badge_fetch(PDO $db, string $name): ?array
     $playerId = (int) $rows[0]['Player_ID'];
     $season = getCurrentSeason($db);
     $matchStmt = $db->prepare(
-        'SELECT winner_player_id, map_win, map_loss, is_tie
+        'SELECT winner_player_id, map_win, map_loss, is_tie, notes, season_extra_info
          FROM fsl_matches
-         WHERE season = ? AND (winner_player_id = ? OR loser_player_id = ?)'
+         WHERE season = ? AND (winner_player_id = ? OR loser_player_id = ?)
+           AND ' . fsl_match_played_sql()
     );
     $matchStmt->execute([$season, $playerId, $playerId]);
     $seasonSetsW = $seasonSetsL = $seasonTies = $seasonMapsW = $seasonMapsL = 0;
@@ -339,7 +340,8 @@ function fsl_badge_fetch(PDO $db, string $name): ?array
     $spanStmt = $db->prepare(
         'SELECT MIN(season) AS first_season, COUNT(DISTINCT season) AS season_count
          FROM fsl_matches
-         WHERE winner_player_id = ? OR loser_player_id = ?'
+         WHERE (winner_player_id = ? OR loser_player_id = ?)
+           AND ' . fsl_match_played_sql()
     );
     $spanStmt->execute([$playerId, $playerId]);
     $span = $spanStmt->fetch(PDO::FETCH_ASSOC) ?: [];

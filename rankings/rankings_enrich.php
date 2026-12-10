@@ -1,9 +1,10 @@
 <?php
 
 require_once __DIR__ . '/../includes/team_logo.php';
+require_once __DIR__ . '/../includes/statistics_utils.php';
 
 /**
- * Enrich rankings with current season and all-time games (maps) and sets W-L from DB.
+ * Enrich rankings with current season and all-time games (maps) and sets W-L-T from DB.
  *
  * @param array<int,array<string,mixed>> $rankings
  * @return array<int,array<string,mixed>>
@@ -23,7 +24,7 @@ function enrich_rankings_with_records(array $rankings, PDO $db): array
     $names = array_unique(array_filter(array_map(static function ($p) {
         return trim((string) ($p['name'] ?? ''));
     }, $rankings)));
-    $defaults = ['season_gw' => 0, 'season_gl' => 0, 'season_sw' => 0, 'season_sl' => 0, 'alltime_gw' => 0, 'alltime_gl' => 0, 'alltime_sw' => 0, 'alltime_sl' => 0];
+    $defaults = ['season_gw' => 0, 'season_gl' => 0, 'season_sw' => 0, 'season_sl' => 0, 'season_st' => 0, 'alltime_gw' => 0, 'alltime_gl' => 0, 'alltime_sw' => 0, 'alltime_sl' => 0, 'alltime_st' => 0];
     $records = [];
     $nameToRace = [];
     if (!empty($names)) {
@@ -109,30 +110,36 @@ function enrich_rankings_with_records(array $rankings, PDO $db): array
         if ($pid !== null) {
             $stmt = $db->prepare('
                 SELECT
-                    COALESCE(SUM(CASE WHEN winner_player_id = ? THEN 1 ELSE 0 END), 0) as sw,
-                    COALESCE(SUM(CASE WHEN loser_player_id = ? THEN 1 ELSE 0 END), 0) as sl,
+                    COALESCE(SUM(CASE WHEN winner_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sw,
+                    COALESCE(SUM(CASE WHEN loser_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sl,
+                    COALESCE(SUM(CASE WHEN is_tie = 1 THEN 1 ELSE 0 END), 0) as st,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_win ELSE map_loss END), 0) as gw,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_loss ELSE map_win END), 0) as gl
                 FROM fsl_matches WHERE season = ? AND (winner_player_id = ? OR loser_player_id = ?)
+                  AND ' . fsl_match_played_sql() . '
             ');
             $stmt->execute([$pid, $pid, $pid, $pid, $currentSeason, $pid, $pid]);
             $r = $stmt->fetch(PDO::FETCH_ASSOC);
             $rec['season_sw'] = (int) ($r['sw'] ?? 0);
             $rec['season_sl'] = (int) ($r['sl'] ?? 0);
+            $rec['season_st'] = (int) ($r['st'] ?? 0);
             $rec['season_gw'] = (int) ($r['gw'] ?? 0);
             $rec['season_gl'] = (int) ($r['gl'] ?? 0);
             $stmt = $db->prepare('
                 SELECT
-                    COALESCE(SUM(CASE WHEN winner_player_id = ? THEN 1 ELSE 0 END), 0) as sw,
-                    COALESCE(SUM(CASE WHEN loser_player_id = ? THEN 1 ELSE 0 END), 0) as sl,
+                    COALESCE(SUM(CASE WHEN winner_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sw,
+                    COALESCE(SUM(CASE WHEN loser_player_id = ? AND is_tie = 0 THEN 1 ELSE 0 END), 0) as sl,
+                    COALESCE(SUM(CASE WHEN is_tie = 1 THEN 1 ELSE 0 END), 0) as st,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_win ELSE map_loss END), 0) as gw,
                     COALESCE(SUM(CASE WHEN winner_player_id = ? THEN map_loss ELSE map_win END), 0) as gl
-                FROM fsl_matches WHERE winner_player_id = ? OR loser_player_id = ?
+                FROM fsl_matches WHERE (winner_player_id = ? OR loser_player_id = ?)
+                  AND ' . fsl_match_played_sql() . '
             ');
             $stmt->execute([$pid, $pid, $pid, $pid, $pid, $pid]);
             $r = $stmt->fetch(PDO::FETCH_ASSOC);
             $rec['alltime_sw'] = (int) ($r['sw'] ?? 0);
             $rec['alltime_sl'] = (int) ($r['sl'] ?? 0);
+            $rec['alltime_st'] = (int) ($r['st'] ?? 0);
             $rec['alltime_gw'] = (int) ($r['gw'] ?? 0);
             $rec['alltime_gl'] = (int) ($r['gl'] ?? 0);
         }

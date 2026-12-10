@@ -5,6 +5,7 @@ require_once 'includes/db.php';
 require_once 'includes/team_logo.php';
 require_once 'includes/season_utils.php';
 require_once 'includes/status_badge.php';
+require_once 'includes/statistics_utils.php';
 
 $currentSeason = getCurrentSeason($db);
 
@@ -157,6 +158,7 @@ try {
         $displaySeasonJoin
         LEFT JOIN fsl_matches fm ON (fm.winner_team_id = t.Team_ID OR fm.loser_team_id = t.Team_ID)
             AND fm.season = rec.display_season
+            AND " . fsl_match_played_sql('fm') . "
         GROUP BY t.Team_ID, t.Team_Name, rec.display_season
     ";
     $stmt = $db->prepare($seasonMapsSetsQuery);

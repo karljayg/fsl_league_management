@@ -25,6 +25,30 @@ function fsl_set_record(int $wins, int $losses, int $ties): string
     return $wins . '-' . $losses . '-' . $ties;
 }
 
+/**
+ * Lineup sync inserts the pairing with a 0-0 score before anyone plays.
+ * A forfeit is also stored 0-0, but the notes or series label say FORFEIT.
+ */
+function fsl_match_is_played(array $match): bool
+{
+    if ((int) ($match['map_win'] ?? 0) > 0 || (int) ($match['map_loss'] ?? 0) > 0) {
+        return true;
+    }
+    if ((int) ($match['is_tie'] ?? 0) === 1) {
+        return true;
+    }
+    $label = (string) ($match['notes'] ?? '') . ' ' . (string) ($match['season_extra_info'] ?? '');
+    return stripos($label, 'FORFEIT') !== false;
+}
+
+function fsl_match_played_sql(string $alias = ''): string
+{
+    $p = $alias === '' ? '' : $alias . '.';
+    return '(' . $p . 'map_win > 0 OR ' . $p . 'map_loss > 0 OR ' . $p . 'is_tie = 1'
+        . ' OR ' . $p . "notes LIKE '%FORFEIT%'"
+        . ' OR ' . $p . "season_extra_info LIKE '%FORFEIT%')";
+}
+
 function getWinRateClass($winRate) {
     if ($winRate >= 60) {
         return 'high-win-rate';

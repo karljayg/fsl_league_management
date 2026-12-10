@@ -7,6 +7,8 @@
  * web choices and folds them into the TwitchChat tally rows.
  */
 
+require_once __DIR__ . '/statistics_utils.php';
+
 const SPIDER_ATTRIBUTES = ['micro', 'macro', 'clutch', 'creativity', 'aggression', 'strategy'];
 const SPIDER_RECENT_MATCH_LIMIT = 8;
 
@@ -95,7 +97,7 @@ function spider_active_session(PDO $db): ?array
 function spider_match_row(PDO $db, int $matchId): ?array
 {
     $stmt = $db->prepare("
-        SELECT fm.fsl_match_id, fm.t_code, fm.map_win, fm.map_loss,
+        SELECT fm.fsl_match_id, fm.t_code, fm.map_win, fm.map_loss, fm.is_tie,
                fm.winner_player_id, fm.loser_player_id,
                p1.Real_Name AS player1_name,
                p2.Real_Name AS player2_name
@@ -114,7 +116,7 @@ function spider_ballot_match_detail(PDO $db, int $matchId): ?array
 {
     $stmt = $db->prepare("
         SELECT fm.fsl_match_id, fm.season, fm.season_extra_info, fm.notes, fm.t_code, fm.vod,
-               fm.map_win, fm.map_loss, fm.best_of,
+               fm.map_win, fm.map_loss, fm.best_of, fm.is_tie,
                fm.winner_player_id, fm.loser_player_id,
                fm.winner_race AS player1_race, fm.loser_race AS player2_race,
                p1.Real_Name AS player1_name, p2.Real_Name AS player2_name,
@@ -148,7 +150,7 @@ function spider_recent_matches(PDO $db, array $pinIds = []): array
 {
     $limit = SPIDER_RECENT_MATCH_LIMIT;
     $stmt = $db->query("
-        SELECT fm.fsl_match_id, fm.t_code, fm.map_win, fm.map_loss,
+        SELECT fm.fsl_match_id, fm.t_code, fm.map_win, fm.map_loss, fm.is_tie,
                fm.winner_player_id, fm.loser_player_id,
                p1.Real_Name AS player1_name,
                p2.Real_Name AS player2_name,
@@ -158,7 +160,8 @@ function spider_recent_matches(PDO $db, array $pinIds = []): array
         JOIN Players p2 ON p2.Player_ID = fm.loser_player_id
         LEFT JOIN fsl_schedule_matches fsm ON fsm.fsl_match_id = fm.fsl_match_id
         LEFT JOIN fsl_schedule fs ON fs.schedule_id = fsm.schedule_id
-        GROUP BY fm.fsl_match_id, fm.t_code, fm.map_win, fm.map_loss,
+        WHERE " . fsl_match_played_sql('fm') . "
+        GROUP BY fm.fsl_match_id, fm.t_code, fm.map_win, fm.map_loss, fm.is_tie,
                  fm.winner_player_id, fm.loser_player_id,
                  p1.Real_Name, p2.Real_Name
         ORDER BY fm.fsl_match_id DESC

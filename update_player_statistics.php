@@ -1,21 +1,15 @@
 <?php
-session_start();
+$cliConfirm = PHP_SAPI === 'cli' && in_array('--confirm', $argv ?? [], true);
 
-// -------------------------------------------------------
-// Check permission using the same approach as edit_player_statistics.php
-// -------------------------------------------------------
-$required_permission = 'edit player, team, stats';
-include 'includes/check_permission_updated.php';
+if (!$cliConfirm) {
+    session_start();
+    $required_permission = 'edit player, team, stats';
+    include 'includes/check_permission_updated.php';
+    include('includes/header.php');
+}
 
-// -------------------------------------------------------
-// Include Header (contains HTML <head>, styles, etc.)
-// -------------------------------------------------------
-include('includes/header.php');
-
-// -------------------------------------------------------
-// Database References: load connection variables
-// -------------------------------------------------------
 require_once('includes/db.php'); // Load database connection
+require_once('includes/statistics_utils.php');
 
 // -------------------------------------------------------
 // Establish DB connection
@@ -35,7 +29,7 @@ echo "<div class='content'>";
 echo "<h1>FSL Statistics Update Process</h1>";
 
 // Check if the form has been submitted
-$confirmed = isset($_POST['confirm']) && $_POST['confirm'] === 'yes';
+$confirmed = $cliConfirm || (isset($_POST['confirm']) && $_POST['confirm'] === 'yes');
 
 if (!$confirmed) {
     // Display explanation and confirmation form
@@ -46,20 +40,22 @@ if (!$confirmed) {
         
         <h3>The process will:</h3>
         <ol>
-            <li><strong>Reset all statistics</strong> - All MapsW, MapsL, SetsW, and SetsL values will be set to zero to avoid double-counting.</li>
+            <li><strong>Reset all statistics</strong> - All MapsW, MapsL, SetsW, SetsL, and SetsT values will be set to zero to avoid double-counting.</li>
             <li><strong>Process each match</strong> - Each match from the fsl_matches table will be processed individually.</li>
             <li><strong>Update winner statistics</strong> - For each match, the winner's statistics will be updated with:
                 <ul>
                     <li>Maps Won: Incremented by the map_win value</li>
                     <li>Maps Lost: Incremented by the map_loss value</li>
-                    <li>Sets Won: Incremented by 1</li>
+                    <li>Sets Won: Incremented by 1, unless the series is a tie</li>
+                    <li>Sets Tied: Incremented by 1 when the series is a tie</li>
                 </ul>
             </li>
-            <li><strong>Update loser statistics</strong> - For each match, the loser's statistics will be updated with:
+            <li><strong>Update the other player</strong> - For each match, the other player's statistics will be updated with:
                 <ul>
-                    <li>Maps Won: Incremented by the map_loss value (maps the loser actually won)</li>
-                    <li>Maps Lost: Incremented by the map_win value (maps the loser lost)</li>
-                    <li>Sets Lost: Incremented by 1</li>
+                    <li>Maps Won: Incremented by the map_loss value (maps that player actually won)</li>
+                    <li>Maps Lost: Incremented by the map_win value</li>
+                    <li>Sets Lost: Incremented by 1, unless the series is a tie</li>
+                    <li>Sets Tied: Incremented by 1 when the series is a tie</li>
                 </ul>
             </li>
             <li><strong>Handle divisions</strong> - The division will be determined from the t_code field in the match data.</li>
@@ -128,7 +124,7 @@ if (!$confirmed) {
 // If we get here, the user has confirmed the update
 
 // First, reset all statistics to zero to avoid double-counting
-$resetQuery = "UPDATE FSL_STATISTICS SET MapsW = 0, MapsL = 0, SetsW = 0, SetsL = 0";
+$resetQuery = "UPDATE FSL_STATISTICS SET MapsW = 0, MapsL = 0, SetsW = 0, SetsL = 0, SetsT = 0";
 echo "<h2>Resetting All Statistics</h2>";
 echo "<pre>" . htmlspecialchars($resetQuery) . "</pre>";
 
@@ -151,6 +147,9 @@ $matchesQuery = "SELECT
     m.winner_race,
     m.map_win,
     m.map_loss,
+    m.is_tie,
+    m.notes,
+    m.season_extra_info,
     m.loser_player_id,
     m.loser_race,
     (SELECT MIN(pa.Alias_ID) FROM Player_Aliases pa WHERE pa.Player_ID = m.winner_player_id) AS winner_alias_id,
@@ -178,27 +177,40 @@ $errorCount = 0;
 
 // Process each match and update statistics
 while ($match = $matches->fetch_assoc()) {
+    if (!fsl_match_is_played($match)) {
+        continue;
+    }
+    $isTie = (int) ($match['is_tie'] ?? 0) === 1;
+    $setWin = $isTie ? 0 : 1;
+    $setLoss = $isTie ? 0 : 1;
+    $setTie = $isTie ? 1 : 0;
+
     // Process winner statistics
     $updateWinnerQuery = "INSERT INTO FSL_STATISTICS 
-        (Player_ID, Alias_ID, Division, Race, MapsW, MapsL, SetsW, SetsL) 
+        (Player_ID, Alias_ID, Division, Race, MapsW, MapsL, SetsW, SetsL, SetsT) 
     VALUES 
-        (?, ?, ?, ?, ?, ?, 1, 0)
+        (?, ?, ?, ?, ?, ?, ?, 0, ?)
     ON DUPLICATE KEY UPDATE 
         MapsW = MapsW + ?, 
         MapsL = MapsL + ?, 
-        SetsW = SetsW + 1";
+        SetsW = SetsW + ?,
+        SetsT = SetsT + ?";
     
     $winnerStmt = $conn->prepare($updateWinnerQuery);
     $winnerStmt->bind_param(
-        "iissiiii", 
+        "iissiiiiiiii", 
         $match['winner_player_id'], 
         $match['winner_alias_id'], 
         $match['division'], 
         $match['winner_race'], 
         $match['map_win'], 
         $match['map_loss'],
+        $setWin,
+        $setTie,
         $match['map_win'],
-        $match['map_loss']
+        $match['map_loss'],
+        $setWin,
+        $setTie
     );
     
     if (!$winnerStmt->execute()) {
@@ -209,25 +221,30 @@ while ($match = $matches->fetch_assoc()) {
     
     // Process loser statistics
     $updateLoserQuery = "INSERT INTO FSL_STATISTICS 
-        (Player_ID, Alias_ID, Division, Race, MapsW, MapsL, SetsW, SetsL) 
+        (Player_ID, Alias_ID, Division, Race, MapsW, MapsL, SetsW, SetsL, SetsT) 
     VALUES 
-        (?, ?, ?, ?, ?, ?, 0, 1)
+        (?, ?, ?, ?, ?, ?, 0, ?, ?)
     ON DUPLICATE KEY UPDATE 
         MapsW = MapsW + ?, 
         MapsL = MapsL + ?, 
-        SetsL = SetsL + 1";
+        SetsL = SetsL + ?,
+        SetsT = SetsT + ?";
     
     $loserStmt = $conn->prepare($updateLoserQuery);
     $loserStmt->bind_param(
-        "iissiiii", 
+        "iissiiiiiiii", 
         $match['loser_player_id'], 
         $match['loser_alias_id'], 
         $match['division'], 
         $match['loser_race'], 
         $match['map_loss'], 
         $match['map_win'],
+        $setLoss,
+        $setTie,
         $match['map_loss'],
-        $match['map_win']
+        $match['map_win'],
+        $setLoss,
+        $setTie
     );
     
     if (!$loserStmt->execute()) {
@@ -281,5 +298,7 @@ echo "</div>";
 // -------------------------------------------------------
 // Include Footer (contains closing HTML tags, etc.)
 // -------------------------------------------------------
-include('includes/footer.php');
+if (!$cliConfirm) {
+    include('includes/footer.php');
+}
 ?>

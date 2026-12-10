@@ -8,6 +8,7 @@
 
 // Start session
 session_start();
+require_once __DIR__ . '/includes/statistics_utils.php';
 
 // Cache configuration
 define('CACHE_FILE', __DIR__ . '/cache/player_network.json');
@@ -59,6 +60,7 @@ if ($useCache) {
                 COALESCE(SUM(fs.MapsL), 0) as total_maps_lost,
                 COALESCE(SUM(fs.SetsW), 0) as total_sets_won,
                 COALESCE(SUM(fs.SetsL), 0) as total_sets_lost,
+                COALESCE(SUM(fs.SetsT), 0) as total_sets_tied,
                 GROUP_CONCAT(DISTINCT fs.Race) as races,
                 GROUP_CONCAT(DISTINCT fs.Division) as divisions
             FROM Players p
@@ -79,6 +81,7 @@ if ($useCache) {
                 COUNT(*) as match_count,
                 SUM(map_win) as total_maps
             FROM fsl_matches
+            WHERE " . fsl_match_played_sql() . "
             GROUP BY winner_player_id, loser_player_id
         ";
 
@@ -225,6 +228,7 @@ foreach ($players as $player) {
         'mapsLost' => (int)$player['total_maps_lost'],
         'setsWon' => (int)$player['total_sets_won'],
         'setsLost' => (int)$player['total_sets_lost'],
+        'setsTied' => (int)($player['total_sets_tied'] ?? 0),
         'winRate' => $winRate,
         'totalMaps' => $totalMapsPlayer,
         'color' => $color,
@@ -1044,7 +1048,7 @@ include 'includes/header.php';
                         </div>
                         <div class="stats-row">
                             <span class="label">Sets:</span>
-                            <span class="value">${node.setsWon}W - ${node.setsLost}L</span>
+                            <span class="value">${node.setsWon}W - ${node.setsLost}L - ${node.setsTied || 0}T</span>
                         </div>
                         <div class="stats-row">
                             <span class="label">Win Rate:</span>

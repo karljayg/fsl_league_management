@@ -12,6 +12,7 @@ error_reporting(E_ALL);
 
 // Start session
 session_start();
+require_once __DIR__ . '/includes/statistics_utils.php';
 
 // Cache configuration
 define('CACHE_FILE', __DIR__ . '/cache/fsl_matches.json');
@@ -74,6 +75,7 @@ if ($matches === null) {
             fm.best_of,
             fm.map_win,
             fm.map_loss,
+            fm.is_tie,
             fm.winner_race,
             fm.loser_race,
             fm.source,
@@ -289,7 +291,7 @@ function getDomainFromUrl($url) {
                             <td><a href="view_player.php?name=<?= urlencode($match['loser_name']) ?>" class="player-link"><?= htmlspecialchars($match['loser_name']) ?></a></td>
                             <td><?= htmlspecialchars($match['loser_race']) ?></td>
                             <td><?= !empty($match['loser_team']) ? htmlspecialchars($match['loser_team']) : '—' ?></td>
-                            <td><?= $match['map_win'] . '-' . $match['map_loss'] ?></td>
+                            <td><?= fsl_match_is_played($match) ? ($match['map_win'] . '-' . $match['map_loss'] . (!empty($match['is_tie']) ? ' tie' : '')) : 'vs' ?></td>
                             <td>
                                 <?php if (!empty($match['source'])): ?>
                                     <a href="<?= htmlspecialchars($match['source']) ?>" target="_blank" class="match-link">

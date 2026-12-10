@@ -54,6 +54,7 @@ session_start();
 
 // Include database connection
 require_once 'includes/db.php';
+require_once 'includes/statistics_utils.php';
 
 // Connect to database
 try {
@@ -118,7 +119,11 @@ include 'includes/header.php';
             </div>
             
             <div class="match-content">
-                <div class="player winner">
+                <?php
+                $played = fsl_match_is_played($match);
+                $seriesTie = $played && fsl_match_is_tie($match);
+                ?>
+                <div class="player <?= !$played ? '' : ($seriesTie ? 'tie' : 'winner') ?>">
                     <div class="player-intro-wrapper">
                         <div class="player-intro-container" id="winner-intro">
                             <?php 
@@ -144,10 +149,10 @@ include 'includes/header.php';
                 </div>
                 
                 <div class="score">
-                    <?= $match['map_win'] ?>-<?= $match['map_loss'] ?>
+                    <?= $played ? ($match['map_win'] . '-' . $match['map_loss'] . ($seriesTie ? ' tie' : '')) : 'vs' ?>
                 </div>
                 
-                <div class="player loser">
+                <div class="player <?= !$played ? '' : ($seriesTie ? 'tie' : 'loser') ?>">
                     <div class="player-intro-wrapper">
                         <div class="player-intro-container" id="loser-intro">
                             <?php 
@@ -312,6 +317,10 @@ include 'includes/header.php';
 
     .player.loser .name {
         color: #dc3545;
+    }
+
+    .player.tie .name {
+        color: #ffc107;
     }
 
     .score {
