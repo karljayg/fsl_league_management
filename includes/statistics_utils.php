@@ -10,6 +10,21 @@
  * @param float $winRate Win rate percentage
  * @return string CSS class name
  */
+function fsl_match_is_tie(array $match): bool
+{
+    if (array_key_exists('is_tie', $match) && $match['is_tie'] !== null && $match['is_tie'] !== '') {
+        return (int) $match['is_tie'] === 1;
+    }
+    $mapsForWinner = (int) ($match['map_win'] ?? 0);
+    $mapsForLoser = (int) ($match['map_loss'] ?? 0);
+    return $mapsForWinner > 0 && $mapsForWinner === $mapsForLoser;
+}
+
+function fsl_set_record(int $wins, int $losses, int $ties): string
+{
+    return $wins . '-' . $losses . '-' . $ties;
+}
+
 function getWinRateClass($winRate) {
     if ($winRate >= 60) {
         return 'high-win-rate';

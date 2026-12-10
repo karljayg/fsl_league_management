@@ -17,6 +17,7 @@ require_once 'includes/db.php';
 require_once 'config.php';
 require_once 'includes/team_logo.php';
 require_once 'includes/status_badge.php';
+require_once 'includes/statistics_utils.php';
 
 // No permission required - this page is public
 
@@ -40,9 +41,9 @@ $playerName = isset($_GET['name']) ? trim($_GET['name']) : '';
 $playerNotFound = false;
 $playerNotFoundMessage = '';
 
-if (empty($playerName)) {
+$showPlayerSearch = ($playerName === '');
+if ($showPlayerSearch) {
     $playerNotFound = true;
-    $playerNotFoundMessage = 'Player name is required';
 }
 
 // Initialize variables
@@ -92,6 +93,7 @@ if (!$playerNotFound) {
         fs.MapsL,
         fs.SetsW,
         fs.SetsL,
+        fs.SetsT,
         pa.Alias_Name,
         t.Team_ID,
         t.Team_Name,
@@ -228,6 +230,7 @@ $totalMapsW = 0;
 $totalMapsL = 0;
 $totalSetsW = 0;
 $totalSetsL = 0;
+$totalSetsT = 0;
 
 if (!$playerNotFound) {
     foreach ($playerInfo as $stat) {
@@ -235,6 +238,7 @@ if (!$playerNotFound) {
         $totalMapsL += $stat['MapsL'] ?? 0;
         $totalSetsW += $stat['SetsW'] ?? 0;
         $totalSetsL += $stat['SetsL'] ?? 0;
+        $totalSetsT += $stat['SetsT'] ?? 0;
     }
 }
 
@@ -273,7 +277,13 @@ if (!$playerNotFound && !empty($playerInfo[0])) {
 }
 
 // Set page title
-$pageTitle = $playerNotFound ? "Player Not Found" : "Player Profile - " . htmlspecialchars($playerName);
+if ($showPlayerSearch) {
+    $pageTitle = 'Find a Player';
+} elseif ($playerNotFound) {
+    $pageTitle = 'Player Not Found';
+} else {
+    $pageTitle = 'Player Profile - ' . htmlspecialchars($playerName);
+}
 
 // Include header
 include 'includes/header.php';
@@ -449,7 +459,201 @@ function getRaceIconFromCode($raceCode) {
 ?>
 
 <div class="container mt-4">
-<?php if ($playerNotFound): ?>
+<?php if ($showPlayerSearch): ?>
+    <?php
+    $pickerRows = $db->query("SELECT Real_Name FROM Players WHERE Real_Name IS NOT NULL AND Real_Name <> '' ORDER BY Real_Name")->fetchAll(PDO::FETCH_COLUMN);
+    $aliasRows = $db->query(
+        "SELECT pa.Alias_Name, p.Real_Name
+         FROM Player_Aliases pa
+         JOIN Players p ON p.Player_ID = pa.Player_ID
+         WHERE pa.Alias_Name IS NOT NULL AND pa.Alias_Name <> '' AND pa.Alias_Name <> p.Real_Name"
+    )->fetchAll(PDO::FETCH_ASSOC);
+    $pickerPlayers = [];
+    foreach ($pickerRows as $realName) {
+        $pickerPlayers[] = ['n' => $realName, 'a' => ''];
+    }
+    foreach ($aliasRows as $aliasRow) {
+        $pickerPlayers[] = ['n' => $aliasRow['Real_Name'], 'a' => $aliasRow['Alias_Name']];
+    }
+    ?>
+    <div class="player-search-wrap">
+        <h1>Find a player</h1>
+        <form class="player-search-form" action="view_player.php" method="get" autocomplete="off">
+            <label class="sr-only" for="player-name-search">Player name</label>
+            <input id="player-name-search" class="form-control form-control-lg" type="text" name="name" placeholder="Type a player name" autofocus>
+            <div id="player-name-suggest" class="player-name-suggest" hidden></div>
+        </form>
+    </div>
+    <style>
+        .player-search-wrap {
+            max-width: 520px;
+            margin: 3.5rem auto 2rem;
+        }
+        .player-search-wrap h1 {
+            color: #e8e8e8;
+            font-size: 1.6rem;
+            margin-bottom: 1rem;
+        }
+        .player-search-form {
+            position: relative;
+        }
+        .player-search-form .form-control {
+            background: #14142a;
+            color: #fff;
+            border: 1px solid rgba(0, 212, 255, 0.55);
+        }
+        .player-search-form .form-control:focus {
+            background: #14142a;
+            color: #fff;
+            border-color: #00d4ff;
+            box-shadow: 0 0 0 0.2rem rgba(0, 212, 255, 0.2);
+        }
+        .player-name-suggest {
+            position: absolute;
+            z-index: 5;
+            left: 0;
+            right: 0;
+            top: 100%;
+            margin-top: 4px;
+            background: #14142a;
+            border: 1px solid rgba(0, 212, 255, 0.45);
+            border-radius: 8px;
+            max-height: 280px;
+            overflow-y: auto;
+        }
+        .player-name-suggest button {
+            display: block;
+            width: 100%;
+            text-align: left;
+            background: transparent;
+            border: 0;
+            color: #e8e8e8;
+            padding: 0.55rem 0.9rem;
+        }
+        .player-name-suggest button.active,
+        .player-name-suggest button:hover {
+            background: rgba(0, 212, 255, 0.15);
+            color: #fff;
+        }
+        .player-name-suggest .alias {
+            color: #8b93a7;
+        }
+        .player-name-suggest .empty {
+            color: #8b93a7;
+            padding: 0.55rem 0.9rem;
+        }
+    </style>
+    <script>
+    (function () {
+        const players = <?= json_encode($pickerPlayers, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+        const input = document.getElementById('player-name-search');
+        const box = document.getElementById('player-name-suggest');
+        const form = input.form;
+        let active = -1;
+        let matches = [];
+
+        function render() {
+            const q = input.value.trim().toLowerCase();
+            box.innerHTML = '';
+            active = -1;
+            matches = [];
+            if (q.length < 3) {
+                box.hidden = true;
+                return;
+            }
+            players.forEach(function (player) {
+                const name = String(player.n).toLowerCase();
+                const alias = String(player.a || '').toLowerCase();
+                const nameHit = name.indexOf(q) !== -1;
+                const aliasHit = alias !== '' && alias.indexOf(q) !== -1;
+                if (!nameHit && !aliasHit) {
+                    return;
+                }
+                const rank = name.indexOf(q) === 0 ? 0 : (alias.indexOf(q) === 0 ? 1 : 2);
+                matches.push({ rank: rank, name: player.n, alias: aliasHit && !nameHit ? player.a : '' });
+            });
+            matches.sort(function (a, b) {
+                return a.rank - b.rank || a.name.localeCompare(b.name);
+            });
+            const seen = {};
+            matches = matches.filter(function (match) {
+                const key = match.name + '|' + match.alias;
+                if (seen[key]) {
+                    return false;
+                }
+                seen[key] = true;
+                return true;
+            }).slice(0, 10);
+            if (!matches.length) {
+                box.hidden = false;
+                box.innerHTML = '<div class="empty">No matching players</div>';
+                return;
+            }
+            matches.forEach(function (match, index) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                if (match.alias) {
+                    button.appendChild(document.createTextNode(match.alias));
+                    const note = document.createElement('span');
+                    note.className = 'alias';
+                    note.textContent = ' — ' + match.name;
+                    button.appendChild(note);
+                } else {
+                    button.textContent = match.name;
+                }
+                button.addEventListener('mousedown', function (event) {
+                    event.preventDefault();
+                    go(match.name);
+                });
+                button.dataset.index = String(index);
+                box.appendChild(button);
+            });
+            box.hidden = false;
+        }
+
+        function mark() {
+            box.querySelectorAll('button').forEach(function (button, index) {
+                button.classList.toggle('active', index === active);
+            });
+        }
+
+        function go(name) {
+            window.location.href = 'view_player.php?name=' + encodeURIComponent(name);
+        }
+
+        input.addEventListener('input', render);
+        input.addEventListener('keydown', function (event) {
+            if (box.hidden || !matches.length) {
+                return;
+            }
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                active = Math.min(active + 1, matches.length - 1);
+                mark();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                active = Math.max(active - 1, 0);
+                mark();
+            } else if (event.key === 'Enter' && active >= 0) {
+                event.preventDefault();
+                go(matches[active].name);
+            } else if (event.key === 'Escape') {
+                box.hidden = true;
+            }
+        });
+        form.addEventListener('submit', function () {
+            if (active >= 0 && matches[active]) {
+                input.value = matches[active].name;
+            }
+        });
+        document.addEventListener('click', function (event) {
+            if (!form.contains(event.target)) {
+                box.hidden = true;
+            }
+        });
+    })();
+    </script>
+<?php elseif ($playerNotFound): ?>
     <div class="player-not-found">
         <h1><center><?= htmlspecialchars($playerName ?: 'Unknown Player') ?></center></h1>
         <div class="not-found-message">
@@ -519,15 +723,139 @@ function getRaceIconFromCode($raceCode) {
         }
     </style>
 <?php else: ?>
-    <h1><center>
-        <?= htmlspecialchars($playerName) ?>
-        <?php if (!empty($playerInfo[0]['Team_Role'])): ?>
-            <span class="team-role-badge <?= strtolower($playerInfo[0]['Team_Role']) ?>">
-                <?= htmlspecialchars($playerInfo[0]['Team_Role']) ?>
-            </span>
-        <?php endif; ?>
-    </center></h1>
-    <div style="width: 100%; height: 200px; position: relative; background: rgb(0, 0, 0); border-radius: 10px; overflow: hidden; margin-bottom: 30px; box-shadow: 0 5px 15px rgba(0,0,0,0.3);">
+    <h1 class="sr-only"><?= htmlspecialchars($playerName) ?></h1>
+    <?php
+    $badgeName = (string) ($playerInfo[0]['Real_Name'] ?? '');
+    $badgeUrl = 'player_badge.php?name=' . rawurlencode($badgeName);
+    $badgeDownload = preg_replace('/[^A-Za-z0-9._-]+/', '-', $badgeName) . '-fsl-badge.png';
+    $heroTeamHistory = '';
+    if (!empty($playerInfo[0]['Teams_History']) && $playerInfo[0]['Teams_History'] !== 'None' && $playerInfo[0]['Teams_History'] !== 'null') {
+        $heroTeamHistory = formatTeamsHistory($playerInfo[0]['Teams_History'], $playerInfo[0]['Team_ID']);
+        if ($heroTeamHistory === 'No previous teams') {
+            $heroTeamHistory = '';
+        }
+    }
+    ?>
+    <figure class="player-hero">
+        <figcaption id="player-record" class="sr-only">
+            <?php
+            $raceCode = $playerInfo[0]['Race'] ?? '';
+            $raceNames = ['T' => 'Terran', 'P' => 'Protoss', 'Z' => 'Zerg', 'R' => 'Random'];
+            $raceLabel = $raceNames[$raceCode] ?? ($raceCode !== '' ? $raceCode : 'N/A');
+            $champText = '';
+            $teamChampText = '';
+            if (!empty($playerInfo[0]['Championship_Record']) && $playerInfo[0]['Championship_Record'] !== 'None' && $playerInfo[0]['Championship_Record'] !== 'null') {
+                $champText = trim(formatChampionshipRecord($playerInfo[0]['Championship_Record'], 1));
+            }
+            if (!empty($playerInfo[0]['TeamLeague_Championship_Record']) && $playerInfo[0]['TeamLeague_Championship_Record'] !== 'None' && $playerInfo[0]['TeamLeague_Championship_Record'] !== 'null') {
+                $teamChampText = trim(formatTeamChampionshipRecord($playerInfo[0]['TeamLeague_Championship_Record'], 1));
+            }
+            ?>
+            <h2>Player information</h2>
+            <dl>
+                <dt>Name</dt>
+                <dd><?= htmlspecialchars($badgeName) ?></dd>
+                <dt>Current team</dt>
+                <dd><?= !empty($playerInfo[0]['Team_Name']) ? htmlspecialchars($playerInfo[0]['Team_Name']) : 'None' ?><?php if (!empty($playerInfo[0]['Team_Role'])): ?>, <?= htmlspecialchars($playerInfo[0]['Team_Role']) ?><?php endif; ?></dd>
+                <dt>Division</dt>
+                <dd><?= !empty($displayDivision) ? 'Code ' . htmlspecialchars($displayDivision) : 'N/A' ?></dd>
+                <dt>Rank</dt>
+                <dd><?= $playerRank !== null ? (int) $playerRank : 'Unranked' ?></dd>
+                <dt>Group</dt>
+                <dd><?= $playerGroup !== null ? 'G' . (int) $playerGroup : 'N/A' ?></dd>
+                <?php if (!empty($playerInfo[0]['Status'])): ?>
+                <dt>Status</dt>
+                <dd><?= htmlspecialchars($playerInfo[0]['Status']) ?></dd>
+                <?php endif; ?>
+                <dt>Race</dt>
+                <dd><?= htmlspecialchars($raceLabel) ?></dd>
+                <dt>Total games (maps)</dt>
+                <dd><?= (int) $totalMapsW ?>-<?= (int) $totalMapsL ?> (<?= htmlspecialchars((string) $mapWinRate) ?>%)</dd>
+                <dt>Total sets</dt>
+                <dd><?= htmlspecialchars(fsl_set_record((int) $totalSetsW, (int) $totalSetsL, (int) $totalSetsT)) ?> (<?= htmlspecialchars((string) $setWinRate) ?>%)</dd>
+                <?php if ($champText !== ''): ?>
+                <dt>Championship record</dt>
+                <dd><?= htmlspecialchars($champText) ?></dd>
+                <?php endif; ?>
+                <?php if ($teamChampText !== ''): ?>
+                <dt>Team championship record</dt>
+                <dd><?= htmlspecialchars($teamChampText) ?></dd>
+                <?php endif; ?>
+                <?php if (!empty($allAliases)): ?>
+                <dt>Aliases</dt>
+                <dd><?= htmlspecialchars(implode(', ', $allAliases)) ?></dd>
+                <?php endif; ?>
+                <?php if ($heroTeamHistory !== ''): ?>
+                <dt>Previous teams</dt>
+                <dd><?= $heroTeamHistory ?></dd>
+                <?php endif; ?>
+                <?php if (!empty($playerInfo[0]['username'])): ?>
+                <dt>Profile</dt>
+                <dd><?= htmlspecialchars((string) $playerInfo[0]['username']) ?></dd>
+                <?php endif; ?>
+            </dl>
+        </figcaption>
+        <img src="<?= htmlspecialchars($badgeUrl, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($badgeName, ENT_QUOTES, 'UTF-8') ?> FSL player card" class="img-fluid player-badge-img" width="1200">
+        <div class="player-hero-bar">
+            <div class="player-hero-facts">
+                <?php if (!empty($playerInfo[0]['Team_Name'])): ?>
+                    <?php $playerTeamLogo = getTeamLogo($playerInfo[0]['Team_Name']); ?>
+                    <span class="team-display">
+                        <?php if ($playerTeamLogo): ?>
+                        <a href="view_team.php?name=<?= urlencode($playerInfo[0]['Team_Name']) ?>">
+                            <img src="<?= htmlspecialchars($playerTeamLogo) ?>" alt="" class="player-team-logo" width="36" height="36">
+                        </a>
+                        <?php endif; ?>
+                        <a href="view_team.php?name=<?= urlencode($playerInfo[0]['Team_Name']) ?>" class="team-link">
+                            <?= htmlspecialchars($playerInfo[0]['Team_Name']) ?>
+                        </a>
+                        <?php if (!empty($playerInfo[0]['Team_Role'])): ?>
+                            <span class="team-role-badge <?= strtolower($playerInfo[0]['Team_Role']) ?>">
+                                <?= htmlspecialchars($playerInfo[0]['Team_Role']) ?>
+                            </span>
+                        <?php endif; ?>
+                    </span>
+                <?php endif; ?>
+                <?php if (!empty($playerInfo[0]['Status'])): ?>
+                    <?= fsl_status_badge($playerInfo[0]['Status']) ?>
+                <?php endif; ?>
+                <?php if (!empty($playerInfo[0]['username'])): ?>
+                    <?php
+                    $linkedProfileUser = (string) $playerInfo[0]['username'];
+                    $linkedAvatar = !empty($playerInfo[0]['avatar_url'])
+                        ? (string) $playerInfo[0]['avatar_url']
+                        : 'images/default-avatar-silhouette.svg';
+                    $linkedProfileUrl = 'profile.php?user=' . rawurlencode($linkedProfileUser);
+                    ?>
+                    <a href="<?= htmlspecialchars($linkedProfileUrl, ENT_QUOTES, 'UTF-8') ?>" class="view-player-profile-link">
+                        <img src="<?= htmlspecialchars($linkedAvatar, ENT_QUOTES, 'UTF-8') ?>" alt="" class="view-player-profile-avatar" width="32" height="32">
+                        <span class="view-player-profile-name"><?= htmlspecialchars($linkedProfileUser, ENT_QUOTES, 'UTF-8') ?></span>
+                    </a>
+                <?php endif; ?>
+                <?php if (!empty($allAliases)): ?>
+                    <span class="player-hero-note"><span class="fact-label">Aliases</span><?= htmlspecialchars(implode(', ', $allAliases)) ?></span>
+                <?php endif; ?>
+                <?php if ($heroTeamHistory !== ''): ?>
+                    <span class="player-hero-note"><span class="fact-label">Previous</span><?= $heroTeamHistory ?></span>
+                <?php endif; ?>
+            </div>
+            <div class="player-badge-share">
+                <span class="player-badge-share-label">share this badge</span>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Share this badge">
+                    <button type="button" class="btn btn-outline-info" id="player-badge-copy" title="Copy image" aria-label="Copy image">
+                        <i class="fas fa-copy" aria-hidden="true"></i>
+                    </button>
+                    <a class="btn btn-outline-info" id="player-badge-link" href="<?= htmlspecialchars($badgeUrl, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" title="Copy badge link" aria-label="Copy badge link">
+                        <i class="fas fa-link" aria-hidden="true"></i>
+                    </a>
+                    <a class="btn btn-outline-info" href="<?= htmlspecialchars($badgeUrl, ENT_QUOTES, 'UTF-8') ?>" download="<?= htmlspecialchars($badgeDownload, ENT_QUOTES, 'UTF-8') ?>" title="Save image" aria-label="Save image">
+                        <i class="fas fa-download" aria-hidden="true"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </figure>
+    <div class="player-intro-slot">
         <?php
         $introPlayerName = $playerInfo[0]['Real_Name'] ?? $playerName;
         $introPlayerId = (int)($playerInfo[0]['Player_ID'] ?? 0);
@@ -535,139 +863,8 @@ function getRaceIconFromCode($raceCode) {
         include 'view_player_intro.php';
         ?>
     </div>
-    
-    <div class="profile-container">
-        <!-- Player Information -->
-        <div class="player-info">
-            <h2>Player Information</h2>
-            <div class="info-grid">
-                <div class="info-item team-info-item">
-                    <div class="view-player-profile-team-line">
-                        <?php if (!empty($playerInfo[0]['username'])): ?>
-                            <?php
-                            $linkedProfileUser = (string) $playerInfo[0]['username'];
-                            $linkedAvatar = !empty($playerInfo[0]['avatar_url'])
-                                ? (string) $playerInfo[0]['avatar_url']
-                                : 'images/default-avatar-silhouette.svg';
-                            $linkedProfileUrl = 'profile.php?user=' . rawurlencode($linkedProfileUser);
-                            ?>
-                            <div class="view-player-profile-team-segment">
-                                <label>Profile:</label>
-                                <span class="team-display">
-                                    <a href="<?= htmlspecialchars($linkedProfileUrl, ENT_QUOTES, 'UTF-8') ?>" class="view-player-profile-link">
-                                        <img src="<?= htmlspecialchars($linkedAvatar, ENT_QUOTES, 'UTF-8') ?>" alt="" class="view-player-profile-avatar" width="48" height="48">
-                                        <span class="view-player-profile-name"><?= htmlspecialchars($linkedProfileUser, ENT_QUOTES, 'UTF-8') ?></span>
-                                    </a>
-                                </span>
-                            </div>
-                        <?php endif; ?>
-                        <div class="view-player-profile-team-segment">
-                            <label>Current Team:</label>
-                            <span class="team-display">
-                                <?php if (!empty($playerInfo[0]['Team_Name'])): ?>
-                                    <?php $playerTeamLogo = getTeamLogo($playerInfo[0]['Team_Name']); ?>
-                                    <?php if ($playerTeamLogo): ?>
-                                    <a href="view_team.php?name=<?= urlencode($playerInfo[0]['Team_Name']) ?>">
-                                        <img src="<?= htmlspecialchars($playerTeamLogo) ?>" alt="<?= htmlspecialchars($playerInfo[0]['Team_Name']) ?>" class="player-team-logo">
-                                    </a>
-                                    <?php endif; ?>
-                                    <a href="view_team.php?name=<?= urlencode($playerInfo[0]['Team_Name']) ?>" class="team-link">
-                                        <?= htmlspecialchars($playerInfo[0]['Team_Name']) ?>
-                                    </a>
-                                    <?php if (!empty($playerInfo[0]['Team_Role'])): ?>
-                                        <span class="team-role-badge <?= strtolower($playerInfo[0]['Team_Role']) ?>">
-                                            <?= htmlspecialchars($playerInfo[0]['Team_Role']) ?>
-                                        </span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    None
-                                <?php endif; ?>
-                            </span>
-                        </div>
-                    </div>
-                </div>
-                <div class="info-item stats-row">
-                    <div class="stats-row-division">
-                        <div class="info-item">
-                            <label>Division:</label>
-                            <span><?= !empty($displayDivision) ? 'Code ' . htmlspecialchars($displayDivision) : 'N/A' ?></span>
-                        </div>
-                        <?php if ($playerRank !== null): ?>
-                        <div class="info-item">
-                            <label>Rank:</label>
-                            <span><?= $playerRank ?></span>
-                        </div>
-                        <div class="info-item">
-                            <label>Group:</label>
-                            <span>G<?= $playerGroup ?></span>
-                        </div>
-                        <?php endif; ?>
-                        <div class="info-item">
-                            <?php if (!empty($playerInfo[0]['Status'])): ?>
-                            <label>Status:</label>
-                            <?= fsl_status_badge($playerInfo[0]['Status']) ?>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                    <div class="stats-row-race">
-                        <div class="info-item">
-                        <label>Race:</label>
-                        <span>
-                            <?php
-                            $raceCode = $playerInfo[0]['Race'] ?? null;
-                            if ($raceCode && ($iconPath = getRaceIconFromCode($raceCode))): ?>
-                                <img src="<?= htmlspecialchars($iconPath) ?>" alt="<?= htmlspecialchars($raceCode) ?>" class="race-icon" title="<?= htmlspecialchars($raceCode) ?>">
-                            <?php else: ?>
-                                <?= htmlspecialchars($raceCode ?? 'N/A') ?>
-                            <?php endif; ?>
-                        </span>
-                        </div>
-                    </div>
-                </div>
-                <div class="info-item stats-row">
-                    <div class="info-item">
-                        <label>Total Games (maps):</label>
-                        <span><?= $totalMapsW ?>-<?= $totalMapsL ?> (<?= $mapWinRate ?>%)</span>
-                        <span class="maps-sets-sep">
-                    </div>
-                    <div class="info-item">
-                        </span>
-                        <label>Total Sets:</label>
-                        <span><?= $totalSetsW ?>-<?= $totalSetsL ?> (<?= $setWinRate ?>%)</span>
-                    </div>
-                </div>
-                <div class="championship-container">
-                    <?php if (!empty($playerInfo[0]['Championship_Record']) && $playerInfo[0]['Championship_Record'] !== 'None' && $playerInfo[0]['Championship_Record'] !== 'null'): ?>
-                    <div class="info-item championship-record">
-                        <label>Championship Record:</label>
-                        <span><?= formatChampionshipRecord($playerInfo[0]['Championship_Record']) ?></span>
-                    </div>
-                    <?php endif; ?>
-                    <?php if (!empty($playerInfo[0]['TeamLeague_Championship_Record']) && $playerInfo[0]['TeamLeague_Championship_Record'] !== 'None' && $playerInfo[0]['TeamLeague_Championship_Record'] !== 'null'): ?>
-                    <div class="info-item championship-record">
-                        <label>Team Championship Record:</label>
-                        <span><?= formatTeamChampionshipRecord($playerInfo[0]['TeamLeague_Championship_Record']) ?></span>
-                    </div>
-                    <?php endif; ?>
-                </div>
-                <?php if (!empty($allAliases)): ?>
-                <div class="info-item">
-                    <label>Aliases:</label>
-                    <span><?= htmlspecialchars(implode(', ', $allAliases)) ?></span>
-                </div>
-                <?php endif; ?>
-                <?php if (!empty($playerInfo[0]['Teams_History']) && $playerInfo[0]['Teams_History'] !== 'None' && $playerInfo[0]['Teams_History'] !== 'null'): ?>
-                <?php $teamHistoryOutput = formatTeamsHistory($playerInfo[0]['Teams_History'], $playerInfo[0]['Team_ID']); ?>
-                <?php if ($teamHistoryOutput !== 'No previous teams'): ?>
-                <div class="info-item team-history">
-                    <label>Previous Teams:</label>
-                    <span><?= $teamHistoryOutput ?></span>
-                </div>
-                <?php endif; ?>
-                <?php endif; ?>
-            </div>
-        </div>
 
+    <div class="profile-container">
         <!-- Spider Chart Section -->
         <?php if ($spiderChartData): ?>
         <div class="spider-chart-section">
@@ -806,24 +1003,25 @@ function getRaceIconFromCode($raceCode) {
                         </div>
                         <div class="match-content">
                             <?php
-                            // Determine if current player is winner or loser
-                            $isWinner = $match['winner_name'] === $playerName;
+                            $isTie = fsl_match_is_tie($match);
+                            $onWinnerSide = $match['winner_name'] === $playerName;
+                            $isWinner = !$isTie && $onWinnerSide;
                             
                             // Set current player's info
                             $playerMatchInfo = [
                                 'name' => $playerName,
-                                'race' => $isWinner ? $match['winner_race'] : $match['loser_race'],
-                                'score' => $isWinner ? $match['map_win'] : $match['map_loss']
+                                'race' => $onWinnerSide ? $match['winner_race'] : $match['loser_race'],
+                                'score' => $onWinnerSide ? $match['map_win'] : $match['map_loss']
                             ];
                             
                             // Set opponent's info
                             $opponentInfo = [
-                                'name' => $isWinner ? $match['loser_name'] : $match['winner_name'],
-                                'race' => $isWinner ? $match['loser_race'] : $match['winner_race'],
-                                'score' => $isWinner ? $match['map_loss'] : $match['map_win']
+                                'name' => $onWinnerSide ? $match['loser_name'] : $match['winner_name'],
+                                'race' => $onWinnerSide ? $match['loser_race'] : $match['winner_race'],
+                                'score' => $onWinnerSide ? $match['map_loss'] : $match['map_win']
                             ];
                             ?>
-                            <div class="player <?= $isWinner ? 'winner' : 'loser' ?> highlight">
+                            <div class="player <?= $isTie ? 'tie' : ($isWinner ? 'winner' : 'loser') ?> highlight">
                                 <a href="view_player.php?name=<?= urlencode($playerMatchInfo['name']) ?>" class="player-link">
                                     <span class="name"><?= htmlspecialchars($playerMatchInfo['name']) ?></span>
                                 </a>
@@ -840,7 +1038,7 @@ function getRaceIconFromCode($raceCode) {
                             <div class="score">
                                 <?= $playerMatchInfo['score'] ?>-<?= $opponentInfo['score'] ?>
                             </div>
-                            <div class="player <?= $isWinner ? 'loser' : 'winner' ?>">
+                            <div class="player <?= $isTie ? 'tie' : ($isWinner ? 'loser' : 'winner') ?>">
                                 <a href="view_player.php?name=<?= urlencode($opponentInfo['name']) ?>" class="player-link">
                                     <span class="name"><?= htmlspecialchars($opponentInfo['name']) ?></span>
                                 </a>
@@ -885,8 +1083,10 @@ function getRaceIconFromCode($raceCode) {
 <style>
     .profile-container {
         display: grid;
-        gap: 2rem;
-        padding: 20px;
+        gap: 1.25rem;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 0;
     }
 
     .player-info, .recent-matches {
@@ -1562,6 +1762,85 @@ function getRaceIconFromCode($raceCode) {
         margin-top: 5px;
     }
 
+    figure.player-hero {
+        max-width: 1200px;
+        margin: 0 auto 1rem;
+    }
+
+    .player-badge-img {
+        width: 100%;
+        height: auto;
+        display: block;
+        border-radius: 12px 12px 0 0;
+    }
+
+    .player-hero-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.25rem;
+        padding: 0.7rem 1rem;
+        background: #14142a;
+        border-radius: 0 0 12px 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .player-hero-facts {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.55rem 1.15rem;
+        min-width: 0;
+    }
+
+    .player-hero-bar .player-team-logo {
+        width: 36px;
+        height: 36px;
+    }
+
+    .player-hero-bar .view-player-profile-avatar {
+        width: 32px;
+        height: 32px;
+    }
+
+    .player-hero-note {
+        color: #d5d8e2;
+        font-size: 0.95rem;
+    }
+
+    .fact-label {
+        color: #8b93a7;
+        font-size: 0.72rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        margin-right: 0.4rem;
+    }
+
+    .player-badge-share {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex: 0 0 auto;
+    }
+
+    .player-badge-share-label {
+        margin: 0;
+        font-style: italic;
+        font-size: 0.82rem;
+        color: #8b93a7;
+        white-space: nowrap;
+    }
+
+    .player-intro-slot {
+        max-width: 1200px;
+        height: 150px;
+        margin: 0 auto 1.25rem;
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+    }
+
     /* Mobile Responsive for Spider Chart */
     @media (max-width: 768px) {
         .spider-chart-container {
@@ -1671,6 +1950,59 @@ function changeDivision(division) {
     currentUrl.searchParams.set('division', division);
     window.location.href = currentUrl.toString();
 }
+
+function flashBadgeShare(button, iconClass, okTitle, restoreTitle) {
+    const icon = button.querySelector('i');
+    icon.className = 'fas fa-check';
+    button.title = okTitle;
+    button.setAttribute('aria-label', okTitle);
+    setTimeout(function () {
+        icon.className = iconClass;
+        button.title = restoreTitle;
+        button.setAttribute('aria-label', restoreTitle);
+    }, 1600);
+}
+
+document.getElementById('player-badge-copy')?.addEventListener('click', async function () {
+    const button = this;
+    const img = document.querySelector('.player-badge-img');
+    const icon = button.querySelector('i');
+    try {
+        const response = await fetch(img.src, { cache: 'no-store' });
+        const blob = await response.blob();
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        flashBadgeShare(button, 'fas fa-copy', 'Image copied', 'Copy image');
+    } catch (e) {
+        icon.className = 'fas fa-exclamation';
+        button.title = 'Copy blocked. Use save.';
+        setTimeout(function () {
+            icon.className = 'fas fa-copy';
+            button.title = 'Copy image';
+            button.setAttribute('aria-label', 'Copy image');
+        }, 1600);
+    }
+});
+
+document.getElementById('player-badge-link')?.addEventListener('click', async function (event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+        return;
+    }
+    event.preventDefault();
+    const button = this;
+    const icon = button.querySelector('i');
+    try {
+        await navigator.clipboard.writeText(button.href);
+        flashBadgeShare(button, 'fas fa-link', 'Link copied', 'Copy badge link');
+    } catch (e) {
+        icon.className = 'fas fa-exclamation';
+        button.title = 'Copy blocked. Right-click the link.';
+        setTimeout(function () {
+            icon.className = 'fas fa-link';
+            button.title = 'Copy badge link';
+            button.setAttribute('aria-label', 'Copy badge link');
+        }, 1600);
+    }
+});
 </script>
 <?php endif; ?>
 

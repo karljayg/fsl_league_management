@@ -10,6 +10,36 @@ define('THUMBNAIL_SIZE', 128); // Square thumbnail size in pixels
 // Use system PATH to find ffmpeg - works on any system with ffmpeg installed
 define('FFMPEG_PATH', 'ffmpeg');
 
+function thumbnailBinary(string $tool): string
+{
+    static $bins = [];
+    if (isset($bins[$tool])) {
+        return $bins[$tool];
+    }
+    foreach (['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'] as $dir) {
+        $path = $dir . '/' . $tool;
+        if (is_executable($path)) {
+            return $bins[$tool] = $path;
+        }
+    }
+    return $bins[$tool] = $tool;
+}
+
+/**
+ * Drawn stand-in (name on a blank avatar). Real intro grabs are RGBA.
+ */
+function thumbnailIsPlaceholder(string $path): bool
+{
+    if (!is_file($path)) {
+        return false;
+    }
+    $header = file_get_contents($path, false, null, 0, 26);
+    if ($header === false || strlen($header) < 26 || substr($header, 0, 8) !== "\x89PNG\r\n\x1a\n") {
+        return false;
+    }
+    return ord($header[25]) !== 6;
+}
+
 /**
  * Sanitize player name for use as a filename
  * 
@@ -36,17 +66,19 @@ function getPlayerThumbnail($playerId, $introUrl = null, $db = null, $playerName
     // If we have player name, use it; otherwise fall back to ID
     $filename = $playerName ? sanitizeFilename($playerName) : $playerId;
     
-    // Check for PNG first (new format with transparency)
+    // Check for PNG first (new format with transparency).
+    // An opaque PNG is the drawn name placeholder, so keep going and grab the intro.
     $pngPath = THUMBNAIL_DIR . '/' . $filename . '.png';
     $pngWebPath = 'images/player_thumbnails/' . $filename . '.png';
-    if (file_exists($pngPath)) {
+    $pngIsPlaceholder = file_exists($pngPath) && thumbnailIsPlaceholder($pngPath);
+    if (file_exists($pngPath) && !$pngIsPlaceholder) {
         return $pngWebPath;
     }
     
     // Also check for old JPG format
     $jpgPath = THUMBNAIL_DIR . '/' . $filename . '.jpg';
     $jpgWebPath = 'images/player_thumbnails/' . $filename . '.jpg';
-    if (file_exists($jpgPath)) {
+    if (!$pngIsPlaceholder && file_exists($jpgPath)) {
         return $jpgWebPath;
     }
     
@@ -67,17 +99,38 @@ function getPlayerThumbnail($playerId, $introUrl = null, $db = null, $playerName
         }
     }
     
-    // If no intro URL available, return null
+    // If no intro URL available, keep a placeholder rather than showing nothing
     if (empty($introUrl)) {
-        return null;
+        if (file_exists($pngPath)) {
+            return $pngWebPath;
+        }
+        return file_exists($jpgPath) ? $jpgWebPath : null;
     }
     
     // Generate thumbnail using ffmpeg (will output as PNG)
     $outputPath = THUMBNAIL_DIR . '/' . $filename . '.jpg'; // Will be converted to .png in generateThumbnail
-    if (generateThumbnail($introUrl, $outputPath)) {
+    $lockPath = sys_get_temp_dir() . '/fsl-thumb-' . $filename . '.lock';
+    $lock = fopen($lockPath, 'c');
+    if ($lock) {
+        flock($lock, LOCK_EX);
+        if (file_exists($pngPath) && !thumbnailIsPlaceholder($pngPath)) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+            return $pngWebPath;
+        }
+    }
+    $made = generateThumbnail($introUrl, $outputPath);
+    if ($lock) {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+    if ($made) {
         return 'images/player_thumbnails/' . $filename . '.png';
     }
-    
+    if (file_exists($pngPath)) {
+        return $pngWebPath;
+    }
+
     return null;
 }
 
@@ -88,7 +141,7 @@ function getPlayerThumbnail($playerId, $introUrl = null, $db = null, $playerName
  * @return float|null Duration in seconds, or null on failure
  */
 function getVideoDuration($videoUrl) {
-    $ffprobe = str_replace('ffmpeg', 'ffprobe', FFMPEG_PATH);
+    $ffprobe = thumbnailBinary('ffprobe');
     $cmd = sprintf(
         '%s -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 %s 2>&1',
         escapeshellcmd($ffprobe),
@@ -112,15 +165,48 @@ function getVideoDuration($videoUrl) {
  * @param string $outputPath Full path where thumbnail should be saved
  * @return bool True on success, false on failure
  */
+function thumbnailLocalCopy(string $videoUrl): ?string
+{
+    if (!preg_match('#^https?://#i', $videoUrl)) {
+        return $videoUrl;
+    }
+    $tmp = tempnam(sys_get_temp_dir(), 'fslintro');
+    if ($tmp === false) {
+        return null;
+    }
+    $cmd = sprintf(
+        '%s -fsSL --max-time 30 --max-filesize 30000000 -o %s %s 2>&1',
+        escapeshellcmd(thumbnailBinary('curl')),
+        escapeshellarg($tmp),
+        escapeshellarg($videoUrl)
+    );
+    $output = [];
+    $returnCode = 0;
+    exec($cmd, $output, $returnCode);
+    if ($returnCode !== 0 || !is_file($tmp) || filesize($tmp) < 1000) {
+        error_log('intro download failed for ' . $videoUrl . ': ' . implode("\n", $output));
+        @unlink($tmp);
+        return null;
+    }
+    return $tmp;
+}
+
 function generateThumbnail($videoUrl, $outputPath) {
     // Ensure output directory exists
     $dir = dirname($outputPath);
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
-    
+
+    // The static ffmpeg on the server segfaults on https input. Probe a local file.
+    $source = thumbnailLocalCopy($videoUrl);
+    $cleanup = ($source !== null && $source !== $videoUrl) ? $source : null;
+    if ($source === null) {
+        return false;
+    }
+
     // Get video duration and seek to halfway point
-    $duration = getVideoDuration($videoUrl);
+    $duration = getVideoDuration($source);
     $seekTime = 1; // Default fallback
     if ($duration !== null && $duration > 0) {
         $seekTime = $duration / 2;
@@ -145,9 +231,9 @@ function generateThumbnail($videoUrl, $outputPath) {
     // 0x00FF00 = pure green, 0.4 similarity (40%), 0.2 blend for soft edges
     $cmd = sprintf(
         '%s -ss %.2f -i %s -frames:v 1 -vf "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,colorkey=0x00FF00:0.4:0.2" -update 1 -y %s 2>&1',
-        escapeshellcmd(FFMPEG_PATH),
+        escapeshellcmd(thumbnailBinary('ffmpeg')),
         $seekTime,
-        escapeshellarg($videoUrl),
+        escapeshellarg($source),
         $size, $size,
         $size, $size,
         escapeshellarg($outputPath)
@@ -158,6 +244,10 @@ function generateThumbnail($videoUrl, $outputPath) {
     $returnCode = 0;
     exec($cmd, $output, $returnCode);
     
+    if ($cleanup) {
+        @unlink($cleanup);
+    }
+
     if ($returnCode !== 0) {
         error_log("ffmpeg thumbnail generation failed for $videoUrl: " . implode("\n", $output));
         return false;
