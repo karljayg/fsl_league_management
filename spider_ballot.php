@@ -832,7 +832,7 @@ include __DIR__ . '/includes/header.php';
                                     <?php endif; ?>
                                 </div>
                                 <div class="spider-duel-meta">
-                                    Player 1 · series winner
+                                    <?= !empty($matchDetail['is_tie']) ? 'Player 1 · tie' : 'Player 1 · series winner' ?>
                                     <?php if (!empty($matchDetail['player1_team'])): ?>
                                         <br>
                                         <?php if ($team1Logo): ?>

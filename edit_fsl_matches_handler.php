@@ -128,6 +128,47 @@ try {
 }
 
 /**
+ * Scores decide the series. Equal scores above 0 are a tie.
+ * The winner columns stay filled so existing joins keep working.
+ * On a tie they are the two sides, with player A in the winner columns.
+ * A 0-0 row stays a win for player A (forfeit or an unplayed lineup insert).
+ */
+function fsl_match_result_from_scores(int $scoreA, int $scoreB, $playerAId, $playerARace, $playerBId, $playerBRace): array
+{
+    if ($scoreA > $scoreB) {
+        return [
+            'winner_player_id' => $playerAId,
+            'winner_race' => $playerARace,
+            'loser_player_id' => $playerBId,
+            'loser_race' => $playerBRace,
+            'map_win' => $scoreA,
+            'map_loss' => $scoreB,
+            'is_tie' => 0,
+        ];
+    }
+    if ($scoreA < $scoreB) {
+        return [
+            'winner_player_id' => $playerBId,
+            'winner_race' => $playerBRace,
+            'loser_player_id' => $playerAId,
+            'loser_race' => $playerARace,
+            'map_win' => $scoreB,
+            'map_loss' => $scoreA,
+            'is_tie' => 0,
+        ];
+    }
+    return [
+        'winner_player_id' => $playerAId,
+        'winner_race' => $playerARace,
+        'loser_player_id' => $playerBId,
+        'loser_race' => $playerBRace,
+        'map_win' => $scoreA,
+        'map_loss' => $scoreB,
+        'is_tie' => $scoreA > 0 ? 1 : 0,
+    ];
+}
+
+/**
  * Handle updating an existing match
  */
 function handleUpdateMatch($db) {
@@ -159,35 +200,23 @@ function handleUpdateMatch($db) {
         throw new Exception("Player A and Player B must be different players");
     }
     
-    // Calculate winner/loser from scores
     $scoreA = intval($_POST['score_a']);
     $scoreB = intval($_POST['score_b']);
-    
-    if ($scoreA > $scoreB) {
-        // Player A wins
-        $winner_player_id = $_POST['player_a_id'];
-        $winner_race = $_POST['player_a_race'];
-        $loser_player_id = $_POST['player_b_id'];
-        $loser_race = $_POST['player_b_race'];
-        $map_win = $scoreA;
-        $map_loss = $scoreB;
-    } elseif ($scoreA < $scoreB) {
-        // Player B wins
-        $winner_player_id = $_POST['player_b_id'];
-        $winner_race = $_POST['player_b_race'];
-        $loser_player_id = $_POST['player_a_id'];
-        $loser_race = $_POST['player_a_race'];
-        $map_win = $scoreB;
-        $map_loss = $scoreA;
-    } else {
-        // Tie: Player A wins by default (maintains current behavior)
-        $winner_player_id = $_POST['player_a_id'];
-        $winner_race = $_POST['player_a_race'];
-        $loser_player_id = $_POST['player_b_id'];
-        $loser_race = $_POST['player_b_race'];
-        $map_win = $scoreA;
-        $map_loss = $scoreB;
-    }
+    $result = fsl_match_result_from_scores(
+        $scoreA,
+        $scoreB,
+        $_POST['player_a_id'],
+        $_POST['player_a_race'],
+        $_POST['player_b_id'],
+        $_POST['player_b_race']
+    );
+    $winner_player_id = $result['winner_player_id'];
+    $winner_race = $result['winner_race'];
+    $loser_player_id = $result['loser_player_id'];
+    $loser_race = $result['loser_race'];
+    $map_win = $result['map_win'];
+    $map_loss = $result['map_loss'];
+    $is_tie = $result['is_tie'];
     
     // Begin transaction
     $db->beginTransaction();
@@ -211,6 +240,7 @@ function handleUpdateMatch($db) {
                         loser_race = :loser_race,
                         winner_team_id = :winner_team_id,
                         loser_team_id = :loser_team_id,
+                        is_tie = :is_tie,
                         source = :source,
                         vod = :vod
                         WHERE fsl_match_id = :match_id";
@@ -238,6 +268,7 @@ function handleUpdateMatch($db) {
         $stmt->bindValue(':loser_race', $loser_race);
         $stmt->bindValue(':winner_team_id', $winner_team_id);
         $stmt->bindValue(':loser_team_id', $loser_team_id);
+        $stmt->bindValue(':is_tie', $is_tie, PDO::PARAM_INT);
         $stmt->bindValue(':source', $_POST['source']);
         $stmt->bindValue(':vod', $_POST['vod']);
         $stmt->execute();
@@ -285,44 +316,35 @@ function handleAddMatch($db) {
         throw new Exception("Player A and Player B must be different players");
     }
     
-    // Calculate winner/loser from scores
     $scoreA = intval($_POST['score_a']);
     $scoreB = intval($_POST['score_b']);
-    
-    if ($scoreA > $scoreB) {
-        // Player A wins
-        $winner_player_id = $_POST['player_a_id'];
-        $winner_race = $_POST['player_a_race'];
-        $loser_player_id = $_POST['player_b_id'];
-        $loser_race = $_POST['player_b_race'];
-        $map_win = $scoreA;
-        $map_loss = $scoreB;
-    } elseif ($scoreA < $scoreB) {
-        // Player B wins
-        $winner_player_id = $_POST['player_b_id'];
-        $winner_race = $_POST['player_b_race'];
-        $loser_player_id = $_POST['player_a_id'];
-        $loser_race = $_POST['player_a_race'];
-        $map_win = $scoreB;
-        $map_loss = $scoreA;
-    } else {
-        // Tie: Player A wins by default (maintains current behavior)
-        $winner_player_id = $_POST['player_a_id'];
-        $winner_race = $_POST['player_a_race'];
-        $loser_player_id = $_POST['player_b_id'];
-        $loser_race = $_POST['player_b_race'];
-        $map_win = $scoreA;
-        $map_loss = $scoreB;
-    }
+    $result = fsl_match_result_from_scores(
+        $scoreA,
+        $scoreB,
+        $_POST['player_a_id'],
+        $_POST['player_a_race'],
+        $_POST['player_b_id'],
+        $_POST['player_b_race']
+    );
+    $winner_player_id = $result['winner_player_id'];
+    $winner_race = $result['winner_race'];
+    $loser_player_id = $result['loser_player_id'];
+    $loser_race = $result['loser_race'];
+    $map_win = $result['map_win'];
+    $map_loss = $result['map_loss'];
+    $is_tie = $result['is_tie'];
 
     $team_a_id = !empty($_POST['team_a_id']) ? $_POST['team_a_id'] : null;
     $team_b_id = !empty($_POST['team_b_id']) ? $_POST['team_b_id'] : null;
     if ($scoreA > $scoreB) {
         $winner_team_id = $team_a_id;
         $loser_team_id = $team_b_id;
-    } else {
+    } elseif ($scoreA < $scoreB) {
         $winner_team_id = $team_b_id;
         $loser_team_id = $team_a_id;
+    } else {
+        $winner_team_id = $team_a_id;
+        $loser_team_id = $team_b_id;
     }
     
     // Begin transaction
@@ -335,10 +357,10 @@ function handleAddMatch($db) {
 
         $insertQuery = "INSERT INTO fsl_matches 
                         (fsl_match_id, season, season_extra_info, notes, t_code, winner_player_id, winner_race, 
-                         best_of, map_win, map_loss, loser_player_id, loser_race, winner_team_id, loser_team_id, source, vod)
+                         best_of, map_win, map_loss, loser_player_id, loser_race, winner_team_id, loser_team_id, is_tie, source, vod)
                         VALUES 
                         (:fsl_match_id, :season, :season_extra_info, :notes, :t_code, :winner_player_id, :winner_race,
-                         :best_of, :map_win, :map_loss, :loser_player_id, :loser_race, :winner_team_id, :loser_team_id, :source, :vod)";
+                         :best_of, :map_win, :map_loss, :loser_player_id, :loser_race, :winner_team_id, :loser_team_id, :is_tie, :source, :vod)";
         
         $stmt = $db->prepare($insertQuery);
         $stmt->bindValue(':fsl_match_id', $nextId, PDO::PARAM_INT);
@@ -355,6 +377,7 @@ function handleAddMatch($db) {
         $stmt->bindParam(':loser_race', $loser_race);
         $stmt->bindParam(':winner_team_id', $winner_team_id);
         $stmt->bindParam(':loser_team_id', $loser_team_id);
+        $stmt->bindValue(':is_tie', $is_tie, PDO::PARAM_INT);
         $stmt->bindParam(':source', $_POST['source']);
         $stmt->bindParam(':vod', $_POST['vod']);
         $stmt->execute();

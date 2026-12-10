@@ -51,6 +51,7 @@ $playerQuery = "SELECT
     fs.MapsL,
     fs.SetsW,
     fs.SetsL,
+    fs.SetsT,
     t.Team_Name,
     p.Status,
     CASE 
@@ -114,6 +115,7 @@ $totalMapsW = $playerInfo['MapsW'] ?? 0;
 $totalMapsL = $playerInfo['MapsL'] ?? 0;
 $totalSetsW = $playerInfo['SetsW'] ?? 0;
 $totalSetsL = $playerInfo['SetsL'] ?? 0;
+$totalSetsT = $playerInfo['SetsT'] ?? 0;
 
 $mapWinRate = $totalMapsW + $totalMapsL > 0 ? round(($totalMapsW / ($totalMapsW + $totalMapsL)) * 100, 1) : 0;
 $setWinRate = $totalSetsW + $totalSetsL > 0 ? round(($totalSetsW / ($totalSetsW + $totalSetsL)) * 100, 1) : 0;
@@ -424,7 +426,7 @@ $setWinRate = $totalSetsW + $totalSetsL > 0 ? round(($totalSetsW / ($totalSetsW 
                             </div>
                             <div class="stat-item">
                                 <label>Sets:</label>
-                                <span class="stat-value"><?= $totalSetsW ?>-<?= $totalSetsL ?></span>
+                                <span class="stat-value"><?= (int) $totalSetsW ?>-<?= (int) $totalSetsL ?>-<?= (int) $totalSetsT ?></span>
                             </div>
                             <div class="stat-item">
                                 <label>Set Win%:</label>

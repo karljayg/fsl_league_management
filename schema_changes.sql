@@ -268,3 +268,43 @@ ALTER TABLE fsl_matches
 UPDATE fsl_matches
 SET order_number = fsl_match_id
 WHERE order_number IS NULL;
+
+-- 2026-12-10: Player series ties.
+-- Equal map scores above 0 (a 1-1) are a tie, not a win for whichever player was entered first.
+-- A 0-0 counts only when the notes or series label say FORFEIT. Other 0-0 rows are unplayed lineup inserts.
+-- Rows with map_win < map_loss are left alone.
+-- After this SQL, rebuild stats from matches:
+--   php update_player_statistics.php --confirm
+-- That rebuilds FSL_STATISTICS (including SetsT) and refreshes rankings/rankings.json.
+
+SET @has_is_tie = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'fsl_matches'
+      AND COLUMN_NAME = 'is_tie'
+);
+SET @add_is_tie = IF(@has_is_tie = 0,
+    'ALTER TABLE fsl_matches ADD COLUMN is_tie TINYINT(1) NOT NULL DEFAULT 0 AFTER map_loss',
+    'SELECT 1');
+PREPARE fsl_is_tie_alter FROM @add_is_tie;
+EXECUTE fsl_is_tie_alter;
+DEALLOCATE PREPARE fsl_is_tie_alter;
+
+UPDATE fsl_matches
+SET is_tie = 1
+WHERE map_win = map_loss
+  AND map_win > 0
+  AND is_tie = 0;
+
+SET @has_sets_t = (
+    SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'FSL_STATISTICS'
+      AND COLUMN_NAME = 'SetsT'
+);
+SET @add_sets_t = IF(@has_sets_t = 0,
+    'ALTER TABLE FSL_STATISTICS ADD COLUMN SetsT INT NOT NULL DEFAULT 0 AFTER SetsL',
+    'SELECT 1');
+PREPARE fsl_sets_t_alter FROM @add_sets_t;
+EXECUTE fsl_sets_t_alter;
+DEALLOCATE PREPARE fsl_sets_t_alter;

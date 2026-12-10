@@ -634,7 +634,7 @@ include 'includes/header.php';
                     winnerText.style.color = '#28a745';
                     winnerText.style.fontWeight = 'bold';
                 } else {
-                    winnerText.textContent = 'Tie (A)';
+                    winnerText.textContent = 'Tie';
                     winnerText.style.color = '#ffc107';
                     winnerText.style.fontWeight = 'bold';
                 }
@@ -656,7 +656,7 @@ include 'includes/header.php';
             indicator.textContent = 'Player B Wins';
             indicator.style.color = '#28a745';
         } else {
-            indicator.textContent = 'Tie (Player A wins by default)';
+            indicator.textContent = 'Tie';
             indicator.style.color = '#ffc107';
         }
     }

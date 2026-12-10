@@ -3,6 +3,7 @@
 session_start();
 require_once 'includes/db.php';
 require_once 'includes/status_badge.php';
+require_once 'includes/statistics_utils.php';
 
 // Check if user has any role assigned (using the function from includes/nav.php)
 // Note: hasRole() function is defined in includes/nav.php which is included via header.php
@@ -24,6 +25,7 @@ $rosterQuery = "
         COALESCE(s.MapsL, 0) AS MapsL,
         COALESCE(s.SetsW, 0) AS SetsW,
         COALESCE(s.SetsL, 0) AS SetsL,
+        COALESCE(s.SetsT, 0) AS SetsT,
         p.Status,
         t.Team_Name
     FROM Players p
@@ -149,6 +151,7 @@ function fsl_roster_group_players(array $rows): array {
                 'MapsL' => $mapsL,
                 'SetsW' => (int) ($row['SetsW'] ?? 0),
                 'SetsL' => (int) ($row['SetsL'] ?? 0),
+                'SetsT' => (int) ($row['SetsT'] ?? 0),
                 'maps' => $maps,
             ];
         }
@@ -218,6 +221,7 @@ function fsl_roster_group_players(array $rows): array {
                 'MapsL' => 0,
                 'SetsW' => 0,
                 'SetsL' => 0,
+                'SetsT' => 0,
             ];
             foreach ($entries as $entry) {
                 if ($bestRace !== '' && $entry['Race'] === $bestRace) {
@@ -225,6 +229,7 @@ function fsl_roster_group_players(array $rows): array {
                     $summary['MapsL'] += $entry['MapsL'];
                     $summary['SetsW'] += $entry['SetsW'];
                     $summary['SetsL'] += $entry['SetsL'];
+                    $summary['SetsT'] += $entry['SetsT'];
                 }
             }
             $extras = $entries;
@@ -663,7 +668,7 @@ include_once 'includes/header.php';
             <td>
               <?php foreach ($lines as $index => $line): ?>
                 <div class="stat-line<?= $index > 0 ? ' is-extra' : '' ?>" data-line="<?= $index ?>">
-                  <?= (int) $line['SetsW'] ?>-<?= (int) $line['SetsL'] ?>
+                  <?= fsl_set_record((int) $line['SetsW'], (int) $line['SetsL'], (int) ($line['SetsT'] ?? 0)) ?>
                 </div>
               <?php endforeach; ?>
             </td>

@@ -121,7 +121,10 @@ if (!$confirmed) {
     exit;
 }
 
-// If we get here, the user has confirmed the update
+// If we get here, the user has confirmed the update.
+// One transaction so an hourly run never leaves career stats at zero.
+
+$conn->begin_transaction();
 
 // First, reset all statistics to zero to avoid double-counting
 $resetQuery = "UPDATE FSL_STATISTICS SET MapsW = 0, MapsL = 0, SetsW = 0, SetsL = 0, SetsT = 0";
@@ -132,6 +135,13 @@ if ($conn->query($resetQuery) === TRUE) {
     echo "<p class='success'><strong>Statistics reset successful.</strong> Rows affected: " . $conn->affected_rows . "</p>";
 } else {
     echo "<p class='error'><strong>Error resetting statistics:</strong> " . $conn->error . "</p>";
+    $conn->rollback();
+    $conn->close();
+    if ($cliConfirm) {
+        exit(1);
+    }
+    include('includes/footer.php');
+    exit;
 }
 
 // ------------------------------------------------------------------
@@ -168,8 +178,12 @@ $matches = $conn->query($matchesQuery);
 
 if (!$matches) {
     echo "<p class='error'><strong>Error retrieving matches:</strong> " . $conn->error . "</p>";
-    include('includes/footer.php');
-    exit;
+    $conn->rollback();
+    $conn->close();
+    if (!$cliConfirm) {
+        include('includes/footer.php');
+    }
+    exit(1);
 }
 
 $processedCount = 0;
@@ -257,6 +271,14 @@ while ($match = $matches->fetch_assoc()) {
 }
 
 echo "<p class='info'>Processed $processedCount matches with $errorCount errors.</p>";
+
+if ($errorCount > 0) {
+    $conn->rollback();
+    echo "<p class='error'><strong>Rolled back.</strong> Career stats were left unchanged.</p>";
+} else {
+    $conn->commit();
+    echo "<p class='success'><strong>Career stats saved.</strong></p>";
+}
 
 // -------------------------------------------------------
 // Refresh rankings/rankings.json (season_* / alltime_* from fsl_matches, same as rankings admin)

@@ -35,6 +35,7 @@ function getPlayerStatistics($db, $sortField, $sortDirection) {
             s.MapsL,
             s.SetsW,
             s.SetsL,
+            s.SetsT,
             t.Team_ID AS Current_Team_ID,
             t.Team_Name AS Current_Team_Name,
             p.Championship_Record,

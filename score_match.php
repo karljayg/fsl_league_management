@@ -137,6 +137,7 @@ $stmt = $db->prepare("
         fm.loser_player_id,
         fm.map_win,
         fm.map_loss,
+        fm.is_tie,
         fm.winner_race as player1_race,
         fm.loser_race as player2_race,
         GROUP_CONCAT(DISTINCT pav.attribute) as voted_attributes
@@ -306,7 +307,8 @@ include 'includes/header.php';
             
             <div class="match-details">
                 <div class="players">
-                    <div class="player winner">
+                    <?php $seriesTie = !empty($current_match['is_tie']); ?>
+                    <div class="player <?= $seriesTie ? 'tie' : 'winner' ?>">
                         <div class="player-intro-wrapper">
                             <div class="player-intro-container" id="player1-intro">
                                 <?php 
@@ -327,7 +329,7 @@ include 'includes/header.php';
                         </div>
                     </div>
                     <div class="vs">vs</div>
-                    <div class="player loser">
+                    <div class="player <?= $seriesTie ? 'tie' : 'loser' ?>">
                         <div class="player-intro-wrapper">
                             <div class="player-intro-container" id="player2-intro">
                                 <?php 
@@ -705,6 +707,11 @@ include 'includes/header.php';
     .player.loser {
         color: #dc3545;
         border: 1px solid #dc3545;
+    }
+
+    .player.tie {
+        color: #ffc107;
+        border: 1px solid #ffc107;
     }
     
     .vs {

@@ -53,6 +53,7 @@ if ($playerStats === null) {
                 s.MapsL,
                 s.SetsW,
                 s.SetsL,
+                s.SetsT,
                 t.Team_ID AS Current_Team_ID,
                 t.Team_Name AS Current_Team_Name,
                 p.Championship_Record,
@@ -599,7 +600,7 @@ function formatTeamChampionshipRecord($jsonData, $outputMode = 2) {
                             <th class="sortable <?= $sortField === 'MapWinRate' ? ($sortDirection === 'asc' ? 'asc' : 'desc') : '' ?>" 
                                 data-sort="MapWinRate">Map Win %</th>
                             <th class="sortable <?= $sortField === 'SetsW' ? ($sortDirection === 'asc' ? 'asc' : 'desc') : '' ?>" 
-                                data-sort="SetsW">Sets W-L</th>
+                                data-sort="SetsW">Sets W-L-T</th>
                             <th class="sortable <?= $sortField === 'SetWinRate' ? ($sortDirection === 'asc' ? 'asc' : 'desc') : '' ?>" 
                                 data-sort="SetWinRate">Set Win %</th>
                             <th class="sortable <?= $sortField === 'Current_Team_Name' ? ($sortDirection === 'asc' ? 'asc' : 'desc') : '' ?>" 
@@ -688,7 +689,7 @@ function formatTeamChampionshipRecord($jsonData, $outputMode = 2) {
                                     <span class="MapWinRate" style="display:none;"><?= $player['MapWinRate'] ?></span>
                                     <?= $player['MapWinRate'] ?>%
                                 </td>
-                                <td><?= $player['SetsW'] ?? 0 ?>-<?= $player['SetsL'] ?? 0 ?></td>
+                                <td><?= (int) ($player['SetsW'] ?? 0) ?>-<?= (int) ($player['SetsL'] ?? 0) ?>-<?= (int) ($player['SetsT'] ?? 0) ?></td>
                                 <td class="win-rate <?= getWinRateClass($player['SetWinRate']) ?>">
                                     <span class="SetWinRate" style="display:none;"><?= $player['SetWinRate'] ?></span>
                                     <?= $player['SetWinRate'] ?>%

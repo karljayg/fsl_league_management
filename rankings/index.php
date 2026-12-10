@@ -1110,11 +1110,11 @@ $raceIcons = [
                         <div class="player-records-block header-records">
                             <div class="player-records-col">
                                 <span class="record-col-label">Season:</span>
-                                <span class="record-line record-sublabel">games, sets</span>
+                                <span class="record-line record-sublabel">games, sets W-L-T</span>
                             </div>
                             <div class="player-records-col">
                                 <span class="record-col-label">All-time:</span>
-                                <span class="record-line record-sublabel">games, sets</span>
+                                <span class="record-line record-sublabel">games, sets W-L-T</span>
                             </div>
                         </div>
                     </div>
@@ -1130,8 +1130,10 @@ $raceIcons = [
                 $rec = [
                     'season_gw' => (int) ($player['season_gw'] ?? 0), 'season_gl' => (int) ($player['season_gl'] ?? 0),
                     'season_sw' => (int) ($player['season_sw'] ?? 0), 'season_sl' => (int) ($player['season_sl'] ?? 0),
+                    'season_st' => (int) ($player['season_st'] ?? 0),
                     'alltime_gw' => (int) ($player['alltime_gw'] ?? 0), 'alltime_gl' => (int) ($player['alltime_gl'] ?? 0),
                     'alltime_sw' => (int) ($player['alltime_sw'] ?? 0), 'alltime_sl' => (int) ($player['alltime_sl'] ?? 0),
+                    'alltime_st' => (int) ($player['alltime_st'] ?? 0),
                 ];
             ?>
                 <div class="player-row" data-index="<?= $index ?>" data-code="<?= $code ?>" data-player-name="<?= htmlspecialchars($pname) ?>" draggable="false">
@@ -1161,16 +1163,16 @@ $raceIcons = [
                             if ($logo):
                             ?><img src="../<?= htmlspecialchars($logo) ?>" alt=""><?php endif; ?>
                         </div>
-                        <div class="player-records-block" title="Season and all-time: games (W-L), sets (W-L)">
+                        <div class="player-records-block" title="Season and all-time: games (W-L), sets (W-L-T)">
                             <div class="player-records-col">
                                 <span class="record-col-label">Season:</span>
                                 <span class="record-line"><span class="record-num"><?= $rec['season_gw'] ?>-<?= $rec['season_gl'] ?></span></span>
-                                <span class="record-line"><span class="record-num"><?= $rec['season_sw'] ?>-<?= $rec['season_sl'] ?></span></span>
+                                <span class="record-line"><span class="record-num"><?= $rec['season_sw'] ?>-<?= $rec['season_sl'] ?>-<?= $rec['season_st'] ?></span></span>
                             </div>
                             <div class="player-records-col">
                                 <span class="record-col-label">All-time:</span>
                                 <span class="record-line"><span class="record-num"><?= $rec['alltime_gw'] ?>-<?= $rec['alltime_gl'] ?></span></span>
-                                <span class="record-line"><span class="record-num"><?= $rec['alltime_sw'] ?>-<?= $rec['alltime_sl'] ?></span></span>
+                                <span class="record-line"><span class="record-num"><?= $rec['alltime_sw'] ?>-<?= $rec['alltime_sl'] ?>-<?= $rec['alltime_st'] ?></span></span>
                             </div>
                         </div>
                     </div>
